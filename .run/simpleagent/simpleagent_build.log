@@ -1,0 +1,13 @@
+  正在确定要还原的项目…
+  已还原 /Users/dingyuwang/0-X/AtomPrint/ZL.Print.WebAgent.Core/ZL.Print.WebAgent.Core.csproj (用时 432 毫秒)。
+  已还原 /Users/dingyuwang/0-X/AtomPrint/SimpleAgent/ZL.Print.WebAgent.Simple.csproj (用时 432 毫秒)。
+  已还原 /Users/dingyuwang/0-X/AtomPrint/ZL.Print/ZL.Print.csproj (用时 432 毫秒)。
+  ZL.Print -> /Users/dingyuwang/0-X/AtomPrint/ZL.Print/bin/Debug/netstandard2.0/ZL.Print.dll
+  ZL.Print.WebAgent.Core -> /Users/dingyuwang/0-X/AtomPrint/ZL.Print.WebAgent.Core/bin/Debug/net10.0/ZL.Print.WebAgent.Core.dll
+  ZL.Print.WebAgent.Simple -> /Users/dingyuwang/0-X/AtomPrint/SimpleAgent/bin/Debug/net10.0/ZL.Print.WebAgent.Simple.dll
+
+已成功生成。
+    0 个警告
+    0 个错误
+
+已用时间 00:00:15.31

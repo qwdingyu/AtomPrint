@@ -1,0 +1,29 @@
+PrinterSimulator 使用说明（2026-02-10）
+=====================================
+
+SDK_Demo 不再维护独立模拟器源码，请统一使用：
+- Tools/PrinterSimulator/Program.cs
+
+建议测试矩阵
+-----------
+1) 9100: ZPL 主链路
+2) 9101: TSPL 并发链路
+
+启动命令
+--------
+dotnet run --project Tools/PrinterSimulator/PrinterSimulator.csproj -- 9100
+dotnet run --project Tools/PrinterSimulator/PrinterSimulator.csproj -- 9101
+
+故障模拟按键（模拟器窗口）
+----------------------
+- P: 缺纸
+- H: 开盖
+- S: 暂停
+- C: 清除故障
+- D: 切换 DPI
+
+结合 SDK Demo 的建议流程
+----------------------
+1) 先跑单机 Raw 打印
+2) 再跑双机并发
+3) 最后跑条码预览 + Layout 打印

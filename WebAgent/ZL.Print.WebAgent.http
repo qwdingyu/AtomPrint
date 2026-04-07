@@ -1,0 +1,6 @@
+@ZL.Print.WebAgent_HostAddress = http://localhost:5056
+
+GET {{ZL.Print.WebAgent_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

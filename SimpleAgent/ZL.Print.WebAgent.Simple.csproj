@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <!-- avoid duplicate attributes when referencing core library -->
+        <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
+        <GenerateAssemblyCompanyAttribute>false</GenerateAssemblyCompanyAttribute>
+        <GenerateAssemblyConfigurationAttribute>false</GenerateAssemblyConfigurationAttribute>
+        <GenerateAssemblyFileVersionAttribute>false</GenerateAssemblyFileVersionAttribute>
+        <GenerateAssemblyInformationalVersionAttribute>false</GenerateAssemblyInformationalVersionAttribute>
+        <GenerateAssemblyProductAttribute>false</GenerateAssemblyProductAttribute>
+        <GenerateAssemblyTitleAttribute>false</GenerateAssemblyTitleAttribute>
+        <GenerateAssemblyVersionAttribute>false</GenerateAssemblyVersionAttribute>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.0" />
+        <PackageReference Include="Serilog" Version="4.3.0" />
+        <PackageReference Include="Serilog.AspNetCore" Version="10.0.0" />
+        <PackageReference Include="Serilog.Sinks.Console" Version="6.1.1" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.0" />
+        <PackageReference Include="PDFtoImage" Version="4.0.1" />
+        <PackageReference Include="SkiaSharp" Version="2.88.7" />
+        <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="2.88.7" />
+        <PackageReference Include="SkiaSharp.NativeAssets.macOS" Version="2.88.7" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <!-- core library containing print/joblog services (attributes, security, models etc) -->
+        <ProjectReference Include="..\ZL.Print.WebAgent.Core\ZL.Print.WebAgent.Core.csproj" />
+        <!-- ZL.Print base library -->
+        <ProjectReference Include="..\ZL.Print\ZL.Print.csproj" />
+    </ItemGroup>
+
+    <!--
+      使用 SimpleAgent/wwwroot/atomprint-sdk.js 作为唯一静态资源来源。
+      该文件通过前端打包脚本与 WebAgent 版本保持同步，避免静态资源重复注册导致压缩冲突。
+    -->
+
+</Project>

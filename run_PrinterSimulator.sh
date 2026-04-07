@@ -1,0 +1,1 @@
+lsof -ti:9100 | xargs kill -9 || true && rm -rf Tools/PrinterSimulator/bin && dotnet run --project Tools/PrinterSimulator/PrinterSimulator.csproj

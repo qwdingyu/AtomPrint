@@ -1,0 +1,17 @@
+{
+  "Error.PrinterNotFound": "Printer not found: {0}",
+  "Error.InvalidImage": "Invalid image data",
+  "Error.ExecutionFailed": "Print task failed: {0}",
+  "Error.LicenseRequired": "Unauthorized feature, please contact administrator",
+  "Status.Success": "Success",
+  "Status.Processing": "Processing",
+  "Diagnostic.FingerprintSuccess": "Device fingerprinting complete",
+  "Diagnostic.HealthReady": "Ready",
+  "Diagnostic.HealthWarning": "Warning",
+  "Diagnostic.HealthError": "Error",
+  "Printer.Status.Idle": "Idle",
+  "Printer.Status.Busy": "Busy",
+  "Printer.Status.HeadOpen": "Head Open",
+  "Printer.Status.PaperOut": "Paper Out",
+  "Printer.Status.RibbonOut": "Ribbon Out"
+}

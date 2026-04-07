@@ -1,0 +1,54 @@
+nohup: dotnet: No such file or directory
+[22:04:13 WRN] No valid API key configured. Generated/loaded bootstrap API key at /Users/dingyuwang/0-X/AtomPrint/SimpleAgent/simpleagent.apikey
+[22:04:14 INF] Executed DbCommand (10ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+SELECT COUNT(*) FROM "sqlite_master" WHERE "type" = 'table' AND "rootpage" IS NOT NULL;
+[22:04:15 INF] Executed DbCommand (2ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+SELECT "s"."Key", "s"."Category", "s"."Description", "s"."UpdatedAt", "s"."Value"
+FROM "SystemParameters" AS "s"
+WHERE "s"."Key" = 'Feature.IoTrigger.Enabled' OR "s"."Key" LIKE 'Diagnostic.%'
+[22:04:15 INF] Now listening on: http://127.0.0.1:5197
+[22:04:15 INF] Application started. Press Ctrl+C to shut down.
+[22:04:15 INF] Hosting environment: Production
+[22:04:15 INF] Content root path: /Users/dingyuwang/0-X/AtomPrint/SimpleAgent
+[22:04:15 INF] Request starting HTTP/1.1 GET http://127.0.0.1:5197/api/runtime/info - null null
+[22:04:15 INF] Executing endpoint 'HTTP: GET /api/runtime/info'
+[22:04:15 INF] Setting HTTP status code 200.
+[22:04:15 INF] Writing value of type 'ApiResult`1' as Json.
+[22:04:15 INF] Executed endpoint 'HTTP: GET /api/runtime/info'
+[22:04:15 INF] Request finished HTTP/1.1 GET http://127.0.0.1:5197/api/runtime/info - 200 null application/json; charset=utf-8 69.0202ms
+[22:05:34 WRN] No valid API key configured. Generated/loaded bootstrap API key at /Users/dingyuwang/0-X/AtomPrint/SimpleAgent/simpleagent.apikey
+[22:05:36 INF] Executed DbCommand (10ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+SELECT COUNT(*) FROM "sqlite_master" WHERE "type" = 'table' AND "rootpage" IS NOT NULL;
+[22:05:36 INF] Executed DbCommand (3ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+SELECT "s"."Key", "s"."Category", "s"."Description", "s"."UpdatedAt", "s"."Value"
+FROM "SystemParameters" AS "s"
+WHERE "s"."Key" = 'Feature.IoTrigger.Enabled' OR "s"."Key" LIKE 'Diagnostic.%'
+[22:05:36 INF] Now listening on: http://127.0.0.1:5297
+[22:05:36 INF] Application started. Press Ctrl+C to shut down.
+[22:05:36 INF] Hosting environment: Production
+[22:05:36 INF] Content root path: /Users/dingyuwang/0-X/AtomPrint/SimpleAgent
+[22:05:37 INF] Request starting HTTP/1.1 GET http://127.0.0.1:5297/api/runtime/info - null null
+[22:05:37 INF] Executing endpoint 'HTTP: GET /api/runtime/info'
+[22:05:37 INF] Setting HTTP status code 200.
+[22:05:37 INF] Writing value of type 'ApiResult`1' as Json.
+[22:05:37 INF] Executed endpoint 'HTTP: GET /api/runtime/info'
+[22:05:37 INF] Request finished HTTP/1.1 GET http://127.0.0.1:5297/api/runtime/info - 200 null application/json; charset=utf-8 82.638ms
+[22:05:37 INF] Application is shutting down...
+[07:40:06 WRN] No valid API key configured. Generated/loaded bootstrap API key at /Users/dingyuwang/0-X/AtomPrint/SimpleAgent/simpleagent.apikey
+[07:40:07 INF] Executed DbCommand (13ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+SELECT COUNT(*) FROM "sqlite_master" WHERE "type" = 'table' AND "rootpage" IS NOT NULL;
+[07:40:08 INF] Executed DbCommand (3ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+SELECT "s"."Key", "s"."Category", "s"."Description", "s"."UpdatedAt", "s"."Value"
+FROM "SystemParameters" AS "s"
+WHERE "s"."Key" = 'Feature.IoTrigger.Enabled' OR "s"."Key" LIKE 'Diagnostic.%'
+[07:40:08 INF] Now listening on: http://127.0.0.1:5397
+[07:40:08 INF] Application started. Press Ctrl+C to shut down.
+[07:40:08 INF] Hosting environment: Production
+[07:40:08 INF] Content root path: /Users/dingyuwang/0-X/AtomPrint/SimpleAgent
+[07:40:09 INF] Request starting HTTP/1.1 GET http://127.0.0.1:5397/api/runtime/info - null null
+[07:40:09 INF] Executing endpoint 'HTTP: GET /api/runtime/info'
+[07:40:09 INF] Setting HTTP status code 200.
+[07:40:09 INF] Writing value of type 'ApiResult`1' as Json.
+[07:40:09 INF] Executed endpoint 'HTTP: GET /api/runtime/info'
+[07:40:09 INF] Request finished HTTP/1.1 GET http://127.0.0.1:5397/api/runtime/info - 200 null application/json; charset=utf-8 80.653ms
+[07:40:09 INF] Application is shutting down...

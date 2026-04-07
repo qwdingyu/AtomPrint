@@ -1,0 +1,17 @@
+{
+  "Error.PrinterNotFound": "未找到打印机: {0}",
+  "Error.InvalidImage": "无效的图像数据",
+  "Error.ExecutionFailed": "执行打印任务失败: {0}",
+  "Error.LicenseRequired": "功能未授权，请联系管理员",
+  "Status.Success": "执行成功",
+  "Status.Processing": "正在处理",
+  "Diagnostic.FingerprintSuccess": "设备指纹识别完成",
+  "Diagnostic.HealthReady": "设备就绪",
+  "Diagnostic.HealthWarning": "设备警告",
+  "Diagnostic.HealthError": "设备故障",
+  "Printer.Status.Idle": "空闲",
+  "Printer.Status.Busy": "忙碌",
+  "Printer.Status.HeadOpen": "打印头开启",
+  "Printer.Status.PaperOut": "纸尽",
+  "Printer.Status.RibbonOut": "色袋用尽"
+}

@@ -1,0 +1,1135 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AtomPrint WebAgent | 工业打印中台</title>
+    <link rel="stylesheet" href="/css/industry-x.css" />
+    <script src="/js/i18n.js"></script>
+  </head>
+  <body>
+    <div id="toast-container"></div>
+    <aside class="sidebar">
+      <div
+        class="sidebar-header"
+        data-action="reload-page"
+        title="点击刷新页面"
+      >
+        Atom<span>Print</span> WebAgent
+      </div>
+      <div class="nav-sections">
+        <span class="nav-label">核心业务</span>
+        <a
+          data-action="show-tab"
+          data-tab="scenarios"
+          id="nav-scenarios"
+          class="nav-item active"
+          >🚀 <span data-i18n="nav_jobs">作业执行 (Jobs)</span></a
+        >
+
+        <span class="nav-label">资源配置</span>
+        <a
+          data-action="show-tab"
+          data-tab="hardware"
+          id="nav-hardware"
+          class="nav-item"
+          >🔌 <span data-i18n="nav_assets">设备资产 (Assets)</span></a
+        >
+        <a
+          data-action="show-tab"
+          data-tab="designer"
+          id="nav-designer"
+          class="nav-item"
+          >🎨 <span data-i18n="nav_designer">标签设计 (Templates)</span></a
+        >
+
+        <span class="nav-label">监控审计</span>
+        <a data-action="show-tab" data-tab="live" id="nav-live" class="nav-item"
+          >📡 <span data-i18n="nav_live">实时监控</span></a
+        >
+        <a
+          data-action="show-tab"
+          data-tab="monitor"
+          id="nav-monitor"
+          class="nav-item"
+          >📊 <span data-i18n="nav_logs">打印日志 (Logs)</span></a
+        >
+        <a
+          data-action="show-tab"
+          data-tab="industry"
+          id="nav-industry"
+          class="nav-item"
+          >🧩 <span data-i18n="nav_extensions">扩展特性 (Extensions)</span></a
+        >
+        <a
+          data-action="show-tab"
+          data-tab="modbus"
+          id="nav-modbus"
+          class="nav-item"
+          >🔌 <span data-i18n="nav_modbus">工业网桥 (Modbus)</span></a
+        >
+
+        <span class="nav-label">工程维护</span>
+        <a
+          data-action="show-tab"
+          data-tab="debug"
+          id="nav-debug"
+          class="nav-item"
+          >🔬 <span data-i18n="nav_debug">调试实验室 (Debug)</span></a
+        >
+        <a
+          data-action="show-tab"
+          data-tab="maintenance"
+          id="nav-maintenance"
+          class="nav-item"
+          >🛠️ <span data-i18n="nav_maintenance">系统维护 (Maintenance)</span></a
+        >
+        <a
+          data-action="show-tab"
+          data-tab="about"
+          id="nav-about"
+          class="nav-item"
+          >📖 <span data-i18n="nav_about">关于系统 (About)</span></a
+        >
+      </div>
+    </aside>
+
+    <div class="content-wrapper">
+      <header class="top-bar">
+        <button
+          class="menu-toggle"
+          data-action="toggle-sidebar"
+          title="收起/展开侧边栏"
+        >
+          ☰
+        </button>
+        <div class="top-bar-right">
+          <div class="lang-dropdown" id="lang-dropdown">
+            <div class="lang-btn" data-action="toggle-lang-menu">
+              <span class="lang-flag" id="current-lang-flag">🇨🇳</span>
+              <span id="current-lang-text" class="text-xs">简体中文</span>
+              <span class="lang-dropdown-arrow">▼</span>
+            </div>
+            <div class="lang-menu">
+              <div
+                class="lang-option"
+                id="lang-opt-zh"
+                data-action="set-language"
+                data-lang="zh"
+              >
+                <span class="lang-flag">🇨🇳</span>
+                <span>简体中文</span>
+              </div>
+              <div
+                class="lang-option"
+                id="lang-opt-en"
+                data-action="set-language"
+                data-lang="en"
+              >
+                <span class="lang-flag">🇺🇸</span>
+                <span>English</span>
+              </div>
+            </div>
+          </div>
+          <div id="service-status" class="service-status">
+            <div
+              class="user-identity user-status-trigger"
+              id="user-status"
+              data-action="open-login-modal"
+            >
+              <span
+                class="badge badge-outline role-badge-default"
+                id="role-badge"
+                data-i18n="auth_visitor"
+                >访客</span
+              >
+              <span id="display-name" class="display-name-default">GUEST</span>
+            </div>
+            <span class="badge badge-success" data-i18n="status_online"
+              >服务在线</span
+            >
+            <span id="server-response-indicator" class="badge badge-info server-response-indicator" title="等待 API 响应">API --</span>
+          </div>
+        </div>
+      </header>
+
+      <main class="main-scroll">
+        <!-- 业务作业 (Jobs) -->
+        <div id="tab-scenarios" class="tab-content active">
+          <div class="row">
+            <div class="col-4">
+              <div class="card">
+                <div class="card-title" data-i18n="job_select_title">
+                  作业方案选择
+                </div>
+                <div id="scenario-list" class="scenario-list">
+                  <p class="placeholder-note">
+                    加载中...
+                  </p>
+                </div>
+              </div>
+            </div>
+            <div class="col-8">
+              <div class="card">
+                <div class="card-title">
+                  <span data-i18n="data_input_title">数据录入矩阵</span>
+                  <span
+                    id="job-info"
+                    class="badge badge-info"
+                    data-i18n="badge_waiting"
+                    >等待作业指令</span
+                  >
+                </div>
+                <div id="dynamic-form" class="row">
+                  <div class="col-12 dynamic-form-placeholder">
+                    <span class="loading-icon">👈</span>
+                    请先从左侧选择一个特定的业务生产场景
+                  </div>
+                </div>
+
+                <div class="job-action-panel">
+                  <div class="row row-align-end">
+                    <div class="col-6">
+                      <div class="input-group input-group-tight">
+                        <label>执行分发队列 (Routing)</label>
+                        <select id="smart-printer-select"></select>
+                      </div>
+                    </div>
+                    <div class="col-6 action-row">
+                      <button
+                        data-action="preview-current-job"
+                        class="btn btn-outline flex-1"
+                        data-i18n="btn_preview"
+                      >
+                        实时预览 (Preview)
+                      </button>
+                      <button
+                        data-action="execute-smart-print"
+                        class="btn btn-primary flex-2"
+                        data-i18n="btn_execute"
+                      >
+                        下达指令 (Execute)
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <div class="mt-1">
+                  <button
+                    data-action="simulate-load"
+                    class="btn btn-outline w-100 btn-dashed-muted"
+                  >
+                    🚀 并发负载模拟测试
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 逻辑终端 (Assets) -->
+        <div id="tab-hardware" class="tab-content">
+          <div class="row mb-2">
+            <div class="col-3">
+              <div class="card stat-card">
+                <div class="stat-value" id="stat-printers">0</div>
+                <div class="stat-label" data-i18n="stat_total_assets">
+                  注册资产总数
+                </div>
+              </div>
+            </div>
+            <div class="col-3">
+              <div class="card stat-card">
+                <div class="stat-value" id="stat-groups">0</div>
+                <div class="stat-label" data-i18n="stat_high_availability">
+                  高可用集群数
+                </div>
+              </div>
+            </div>
+            <div class="col-3">
+              <div class="card stat-card">
+                <div class="stat-value" id="stat-active">0</div>
+                <div class="stat-label" data-i18n="stat_tcp_handles">
+                  活跃 TCP 句柄
+                </div>
+              </div>
+            </div>
+            <div class="col-3">
+              <div class="card stat-card">
+                <div class="stat-value text-warning" id="avg-response">
+                  99.9%
+                </div>
+                <div class="stat-label" data-i18n="stat_availability">
+                  预测可用性
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="row">
+            <!-- 资产列表 -->
+            <div class="col-8">
+              <div class="card h-100">
+                <div class="card-title" data-i18n="card_device_monitor">
+                  设备运行状态监控
+                  <button
+                    data-action="load-hardware"
+                    class="btn btn-outline btn-xs"
+                    data-i18n="btn_refresh"
+                  >
+                    🔄 手动刷新
+                  </button>
+                </div>
+                <div class="table-container">
+                  <table id="printer-registry-table">
+                    <thead>
+                      <tr>
+                        <th data-i18n="th_name">名称</th>
+                        <th data-i18n="th_group">冗余组</th>
+                        <th data-i18n="th_address">地址/端口</th>
+                        <th data-i18n="th_status">运行状态</th>
+                        <th data-i18n="th_actions">管理操作</th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <!-- 右侧操作栏 -->
+            <div class="col-4">
+              <div class="card">
+                <div class="card-title" data-i18n="card_add_device">
+                  新增打印设备 (Register)
+                </div>
+                <div class="input-group">
+                  <label data-i18n="th_name">名称</label
+                  ><input type="text" id="prn-name" />
+                </div>
+                <div class="input-group">
+                  <label data-i18n="label_phys_address"
+                    >物理地址 (IP:Port / COM)</label
+                  ><input type="text" id="prn-address" />
+                </div>
+                <div class="row gap-10">
+                  <div class="col-6">
+                    <div class="input-group">
+                      <label data-i18n="label_type">类型</label
+                      ><select id="prn-type">
+                        <option value="tcp">TCP 网络</option>
+                        <option value="serial">串口</option>
+                        <option value="usb">驱动</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="col-6">
+                    <div class="input-group">
+                      <label data-i18n="th_group">冗余组</label
+                      ><input type="text" id="prn-group" />
+                    </div>
+                  </div>
+                </div>
+                <div class="row gap-10">
+                  <div class="col-6">
+                    <div class="input-group">
+                      <label data-i18n="label_priority">优先级 (0-99)</label
+                      ><input type="number" id="prn-priority" value="0" />
+                    </div>
+                  </div>
+                  <div class="col-6">
+                    <div class="input-group">
+                      <label data-i18n="label_protocol">主指令集</label
+                      ><select id="prn-protocol">
+                        <option value="ZPL">Zebra (ZPL)</option>
+                        <option value="TSPL">TSC (TSPL)</option>
+                        <option value="ESC/POS">Epson (POS)</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+                <button
+                  data-action="save-printer"
+                  class="btn btn-primary w-100"
+                  data-i18n="btn_sync_config"
+                >
+                  同步配置
+                </button>
+              </div>
+
+              <div class="card mt-15">
+                <div class="card-title" data-i18n="card_active_pool">
+                  活动连接池 (Pool)
+                </div>
+                <div id="connection-pool-view" class="row gap-5"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 标签设计 (Designer) -->
+        <div id="tab-designer" class="tab-content">
+          <div class="row">
+            <div class="col-6">
+              <div class="card">
+                <div class="card-title" data-i18n="card_tpl_editor">
+                  指令模板编辑器
+                </div>
+                <input
+                  type="text"
+                  id="tpl-name"
+                  data-i18n="ph_tpl_name"
+                  placeholder="模板编码..."
+                  class="mb-1"
+                />
+                <textarea
+                  id="tpl-content"
+                  class="designer-textarea"
+                  placeholder="ZPL/TSPL..."
+                ></textarea>
+                <div class="action-row mt-1">
+                  <button
+                    data-action="preview-template"
+                    class="btn btn-outline flex-1"
+                    data-i18n="btn_preview"
+                  >
+                    渲染预览
+                  </button>
+                  <button
+                    data-action="save-template"
+                    class="btn btn-primary flex-2"
+                    data-i18n="btn_save_plan"
+                  >
+                    保存方案
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div class="col-6">
+              <div class="card">
+                <div class="card-title" data-i18n="card_visual_preview">
+                  可视化预览
+                </div>
+                <div id="designer-preview" class="designer-preview">
+                  <p class="text-dim">点击渲染预览查看效果</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 高级特性 (Extreme) -->
+        <div id="tab-industry" class="tab-content">
+          <div class="row">
+            <div class="col-12">
+              <div class="card">
+                <div class="card-title">计数器与流水号管理 (Counters)</div>
+                <div id="counter-view" class="row">
+                  <p class="placeholder-note">
+                    加载计数状态中...
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 工业网桥 (Modbus) -->
+        <div id="tab-modbus" class="tab-content">
+          <div class="row">
+            <div class="col-4">
+              <div class="card">
+                <div class="card-title">网桥寄存器手册 (Guide)</div>
+                <div class="modbus-spec">
+                  <div class="modbus-note modbus-note-cyan">
+                    <strong class="text-accent">40091 (Trigger)</strong
+                    >: 触发打印 (写入1触发)
+                  </div>
+                  <div class="modbus-note modbus-note-green">
+                    <strong class="text-accent">40092 (Status)</strong
+                    >: 0x01:OK, 0x02:缺纸, 0x03:故障
+                  </div>
+                  <div class="modbus-note modbus-note-yellow">
+                    <strong class="text-accent">40093 (Select)</strong
+                    >: 模板编号索引 (0-N)
+                  </div>
+                  <div class="modbus-hint-box">
+                    <p class="modbus-hint-title">
+                      当前模式：<span class="badge badge-info"
+                        >模板优先直接映射</span
+                      >
+                    </p>
+                    <p class="modbus-hint-desc">
+                      通过右侧选择模板，系统会自动列出所需的变量并分配寄存器地址。
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="col-8">
+              <div class="card">
+                <div class="card-title">变量映射配置 (Binding)</div>
+                <div class="row mb-1 gap-10 row-align-end">
+                  <div class="col-8">
+                    <label class="label-subtle">1. 选择目标模板</label>
+                    <select
+                      id="mb-template-select"
+                      data-action="on-modbus-template-change"
+                      class="p-sm"
+                    ></select>
+                  </div>
+                  <div class="col-4">
+                    <button
+                      data-action="load-modbus-mappings"
+                      class="btn btn-outline w-100 p-sm"
+                    >
+                      🔄 刷新列表
+                    </button>
+                  </div>
+                </div>
+
+                <div id="mb-mapping-area">
+                  <p class="placeholder-note-lg">
+                    请选择一个模板以管理其工业网桥变量映射
+                  </p>
+                </div>
+              </div>
+
+              <div class="card mt-15">
+                <div class="card-title">已激活映射清单</div>
+                <div class="table-container">
+                  <table id="modbus-mapping-table">
+                    <thead>
+                      <tr>
+                        <th>模板名称</th>
+                        <th>变量名</th>
+                        <th>寄存器地址</th>
+                        <th>长度</th>
+                        <th>管理</th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <!-- 新增：自动化触发器 (Master 模式) -->
+              <div class="card card-accent-top">
+                <div class="card-title">
+                  边缘信号联动 (Edge Auto-Trigger)
+                  <span class="badge badge-success">零代码模式</span>
+                </div>
+                <div class="row mb-1 gap-10 row-align-end">
+                  <div class="col-3">
+                    <label class="text-xxs">触发器名称</label>
+                    <input
+                      type="text"
+                      id="io-name"
+                      placeholder="如: 1号流水线脚踏"
+                    />
+                  </div>
+                  <div class="col-3">
+                    <label class="text-xxs">IO 模块地址 (IP:Port)</label>
+                    <input type="text" id="io-ip" placeholder="192.168.1.100" />
+                  </div>
+                  <div class="col-2">
+                    <label class="text-xxs">DI 地址(0-N)</label>
+                    <input type="number" id="io-addr" value="0" />
+                  </div>
+                  <div class="col-3">
+                    <label class="text-xxs">绑定响应模板</label>
+                    <select id="io-tpl-select" class="select-compact"></select>
+                  </div>
+                  <div class="col-1">
+                    <button
+                      data-action="add-io-trigger"
+                      class="btn btn-primary w-100 p-sm"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+                <div class="table-container">
+                  <table id="io-trigger-table">
+                    <thead>
+                      <tr>
+                        <th>触发器</th>
+                        <th>物理地址</th>
+                        <th>信号点</th>
+                        <th>执行动作</th>
+                        <th>状态</th>
+                        <th>管理</th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 实时监控 (Live Monitor) -->
+        <div id="tab-live" class="tab-content live-tab">
+          <div id="live-printer-grid" class="live-grid">
+            <!-- 动态生成卡片 -->
+            <div class="live-empty">等待设备活动... 📡</div>
+          </div>
+
+          <div class="row live-row">
+            <div class="col-12 live-col">
+              <div class="card live-card">
+                <div class="card-title live-card-title">
+                  <div class="live-card-left">
+                    <span class="fs-lg">🚀</span>
+                    <span data-i18n="nav_live">实时监控</span>
+                    <small class="live-subtitle"
+                      >(Live Production Stream)</small
+                    >
+                  </div>
+                  <div class="live-actions">
+                    <select
+                      id="live-filter-address"
+                      data-action="reset-live-logs"
+                      class="live-filter-select"
+                    ></select>
+                    <button
+                      data-action="clear-live-console"
+                      class="btn btn-outline btn-compact"
+                    >
+                      🗑️ 清空面板
+                    </button>
+                  </div>
+                </div>
+                <div id="live-console" class="terminal-view live-console-host">
+                  <div class="live-console-placeholder">
+                    <div class="loader loader-center"></div>
+                    正在同步工业流水线作业流...
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 数字审计 (Audit) -->
+        <div id="tab-monitor" class="tab-content">
+          <div class="card">
+            <div class="card-title" data-i18n="card_print_logs">
+              生产审计日志
+            </div>
+
+            <!-- Filter Bar -->
+            <div class="row filter-row">
+              <div class="col-2">
+                <input
+                  type="text"
+                  id="log-filter-template"
+                  data-i18n="ph_filter_tpl"
+                  placeholder="模板名称..."
+                  class="input-compact"
+                />
+              </div>
+              <div class="col-2">
+                <input
+                  type="text"
+                  id="log-filter-printer"
+                  data-i18n="ph_filter_prn"
+                  placeholder="打印机..."
+                  class="input-compact"
+                />
+              </div>
+              <div class="col-2">
+                <select id="log-filter-status" class="select-compact">
+                  <option value="">-- 全部状态 --</option>
+                  <option value="Success">Success</option>
+                  <option value="Error">Error</option>
+                  <option value="Processing">Processing</option>
+                </select>
+              </div>
+              <div class="col-4">
+                <input
+                  type="text"
+                  id="log-filter-keyword"
+                  data-i18n="ph_filter_keyword"
+                  placeholder="数据关键字..."
+                  class="input-compact"
+                />
+              </div>
+              <div class="col-2">
+                <button
+                  data-action="load-logs"
+                  data-page="1"
+                  class="btn btn-primary w-100 p-xs"
+                  data-i18n="btn_search"
+                >
+                  🔍 检索
+                </button>
+              </div>
+            </div>
+
+            <div class="table-container">
+              <table id="audit-table">
+                <thead>
+                  <tr>
+                    <th data-i18n="th_time">发起时间</th>
+                    <th data-i18n="th_job">作业场景</th>
+                    <th data-i18n="th_target">物理执行端</th>
+                    <th data-i18n="th_status">状态</th>
+                    <th data-i18n="th_snapshot">数据快照</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+
+            <!-- Pagination -->
+            <div class="pagination-row">
+              <div
+                id="log-pagination-info"
+                class="text-dim-sm"
+              >
+                显示 0 条，共 0 条
+              </div>
+              <div class="page-actions">
+                <button
+                  id="log-prev-btn"
+                  data-action="change-log-page"
+                  data-delta="-1"
+                  class="btn btn-outline btn-page"
+                >
+                  上一页
+                </button>
+                <div id="log-page-numbers" class="flex-gap-5"></div>
+                <button
+                  id="log-next-btn"
+                  data-action="change-log-page"
+                  data-delta="1"
+                  class="btn btn-outline btn-page"
+                >
+                  下一页
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card mt-2">
+            <div class="card-title" data-i18n="card_hw_health">
+              硬件健康状态审计
+              <button
+                data-action="load-hardware-events"
+                class="btn btn-outline btn-xs"
+                data-i18n="btn_refresh"
+              >
+                🔄 刷新事件
+              </button>
+            </div>
+            <div class="table-container">
+              <table id="hardware-event-table">
+                <thead>
+                  <tr>
+                    <th data-i18n="th_time">事件时间</th>
+                    <th data-i18n="th_target">打印机终端</th>
+                    <th data-i18n="th_event_type">事件类型</th>
+                    <th data-i18n="th_summary">状态摘要</th>
+                    <th data-i18n="th_diagnosis">详细诊断</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- 调试维护 (Lab) -->
+        <div id="tab-debug" class="tab-content">
+          <div class="row">
+            <div class="col-6">
+              <div class="card">
+                <div class="card-title">PDF 渲染分发测试</div>
+                <div class="input-group">
+                  <label>PDF 文件</label
+                  ><input type="file" id="debug-pdf-input" accept=".pdf" />
+                </div>
+                <div class="input-group">
+                  <label>目标</label
+                  ><select id="debug-pdf-printer-select"></select>
+                </div>
+                <button
+                  data-action="print-pdf-file"
+                  class="btn btn-primary w-100"
+                >
+                  执行 PDF 指令分发
+                </button>
+              </div>
+            </div>
+            <div class="col-6">
+              <div class="card">
+                <div class="card-title">自动探测实验室</div>
+                <button
+                  id="btn-discover"
+                  data-action="run-discovery"
+                  class="btn btn-outline w-100 mb-1"
+                >
+                  🔍 启动全网自动嗅探
+                </button>
+                <div id="discovery-results" class="maxh-200-scroll"></div>
+                <hr class="hr-soft" />
+                <div class="card-title">Webhook 监听器</div>
+                <div class="row">
+                  <div class="col-8">
+                    <input type="text" id="hook-url" placeholder="回调 URL" />
+                  </div>
+                  <div class="col-4">
+                    <select id="hook-event">
+                      <option value="JobSuccess">Success</option>
+                      <option value="JobError">Error</option>
+                    </select>
+                  </div>
+                </div>
+                <button
+                  data-action="save-webhook"
+                  class="btn btn-primary w-100 mt-1"
+                >
+                  注册 Webhook
+                </button>
+                <div id="webhook-list" class="mt-1"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 系统维护 (Expert Maintenance) -->
+        <div id="tab-maintenance" class="tab-content">
+          <div class="row">
+            <div class="col-4">
+              <div class="card">
+                <div class="card-title" data-i18n="card_diag_target">
+                  诊断目标
+                </div>
+                <div class="input-group">
+                  <label data-i18n="label_select_printer">选择打印机</label>
+                  <select
+                    id="maint-printer-select"
+                    data-action="inspect-printer"
+                  ></select>
+                </div>
+                <hr class="hr-soft-sm" />
+                <div id="maint-fingerprint" class="text-sm">
+                  <p class="placeholder-note">
+                    请选择打印机以加载指纹信息
+                  </p>
+                </div>
+              </div>
+            </div>
+            <div class="col-8">
+              <div class="card">
+                <div class="card-title" data-i18n="card_terminal">
+                  指令终端 (Terminal)
+                </div>
+                <div class="row">
+                  <div class="col-12">
+                    <textarea
+                      id="maint-command"
+                      class="input-group repl-textarea"
+                      placeholder="在此输入原始协议指令 (如 ZPL / TSPL)..."
+                    ></textarea>
+                  </div>
+                </div>
+                <div class="stack-actions">
+                  <button
+                    data-action="send-maint-command"
+                    data-mode="text"
+                    class="btn btn-primary"
+                    data-i18n="btn_send_text"
+                  >
+                    发送文本指令
+                  </button>
+                  <button
+                    data-action="send-maint-command"
+                    data-mode="hex"
+                    class="btn btn-outline"
+                    data-i18n="btn_send_hex"
+                  >
+                    发送十六进制
+                  </button>
+                  <button
+                    data-action="clear-maint-console"
+                    class="btn btn-outline ml-auto"
+                    data-i18n="btn_clear_console"
+                  >
+                    清空记录
+                  </button>
+                </div>
+                <div id="maint-console" class="terminal-console">
+                  <div class="text-dim">等待下发指令...</div>
+                </div>
+              </div>
+
+              <div class="row mt-15">
+                <div class="col-6">
+                  <div class="card">
+                    <div class="card-title" data-i18n="card_maint_ops">
+                      通用维护操作
+                    </div>
+                    <div class="grid-2-gap10">
+                      <button
+                        data-action="maint-action"
+                        data-kind="calibrate"
+                        class="btn btn-outline btn-tiny"
+                        data-i18n="btn_calibrate"
+                      >
+                        传感器校准
+                      </button>
+                      <button
+                        data-action="maint-action"
+                        data-kind="reset"
+                        class="btn btn-outline btn-tiny btn-outline-danger"
+                        data-i18n="btn_reset"
+                      >
+                        恢复出厂设置
+                      </button>
+                      <button
+                        data-action="maint-action"
+                        data-kind="clean"
+                        class="btn btn-outline btn-tiny"
+                        data-i18n="btn_clean_remind"
+                      >
+                        打印头清洁提醒
+                      </button>
+                      <button
+                        data-action="maint-action"
+                        data-kind="odometer"
+                        class="btn btn-outline btn-tiny"
+                        data-i18n="btn_reset_odometer"
+                      >
+                        重置里程计
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <div class="col-6">
+                  <div class="card">
+                    <div class="card-title" data-i18n="card_health_report">
+                      设备体检报告
+                    </div>
+                    <button
+                      data-action="fetch-deep-diagnostic"
+                      class="btn btn-primary w-100"
+                      data-i18n="btn_run_report"
+                    >
+                      一键深度体检报告
+                    </button>
+                    <div
+                      id="deep-diag-status"
+                      class="status-hint"
+                    ></div>
+                    <div class="compat-box">
+                      <p class="feature-title">
+                        🚀 兼容性报送计划
+                      </p>
+                      <p class="compat-desc">
+                        系统在执行深度诊断时，会自动提取无隐私的打印机指令支持特征并匿名上传至云端。这能帮助我们持续优化对数千种不同型号打印机的兼容性适配。
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- System Parameters Editor -->
+          <div class="row mt-20">
+            <div class="col-12">
+              <div class="card">
+                <div class="card-title">
+                  系统核心参数配置 (System Parameters)
+                  <button
+                    data-action="load-system-params"
+                    class="btn btn-outline btn-xs"
+                  >
+                    🔄 刷新参数
+                  </button>
+                </div>
+                <div class="row mb-10 row-align-end gap-10">
+                  <div class="col-3">
+                    <label class="label-xs">参数键名 (Key)</label>
+                    <input
+                      type="text"
+                      id="sys-param-key"
+                      placeholder="Feature.IoTrigger.Enabled"
+                    />
+                  </div>
+                  <div class="col-4">
+                    <label class="label-xs">参数值 (Value)</label>
+                    <input
+                      type="text"
+                      id="sys-param-val"
+                      placeholder="true / 100 / COM1"
+                    />
+                  </div>
+                  <div class="col-3">
+                    <label class="label-xs">描述说明 (Desc)</label>
+                    <input
+                      type="text"
+                      id="sys-param-desc"
+                      placeholder="功能描述..."
+                    />
+                  </div>
+                  <div class="col-2">
+                    <button
+                      data-action="save-system-param"
+                      class="btn btn-primary w-100 p-sm"
+                    >
+                      💾 保存 / 更新
+                    </button>
+                  </div>
+                </div>
+
+                <div class="table-container">
+                  <table id="sys-param-table">
+                    <thead>
+                      <tr>
+                        <th width="25%">Key</th>
+                        <th width="20%">Value</th>
+                        <th width="10%">Type</th>
+                        <th width="35%">Description</th>
+                        <th width="10%">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+                <div class="note-xs">
+                  ℹ️ 修改 Feature 开关可能需要 10-20
+                  秒生效（取决于后台服务缓存刷新周期）。
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 工具说明 (About) -->
+        <div id="tab-about" class="tab-content">
+          <div class="card about-card">
+            <div class="about-header">
+              <div class="about-icon">🧰</div>
+              <h1 class="about-title">AtomPrint Industry X</h1>
+              <p class="about-subtitle">
+                工业级多协议打印调度中台 & 诊断实验室
+              </p>
+            </div>
+
+            <div class="row">
+              <div class="col-12">
+                <h3 class="section-title">产品特性</h3>
+                <p class="about-body">
+                  AtomPrint WebAgent
+                  旨在打通工业生产中的“最后一米”打印需求。支持多种指令协议，提供稳定的连接管理与丰富的诊断工具。
+                </p>
+
+                <h3 class="section-title mt-lg">核心优势</h3>
+                <div class="about-grid">
+                  <div class="feature-card">
+                    <p class="feature-title">🛡️ 工业防御 (Moat)</p>
+                    <p class="feature-desc">
+                      自研连接池与分级探测技术，针对 USB
+                      驱动模式下的“单向通讯陷阱”有专门的退避算法。
+                    </p>
+                  </div>
+                  <div class="feature-card">
+                    <p class="feature-title">🔋 万能引擎 (Universal)</p>
+                    <p class="feature-desc">
+                      原生支持 ZPL, TSPL, CPCL, ESC/POS 等主流工业指令集，内置
+                      PDF 边缘渲染分发。
+                    </p>
+                  </div>
+                  <div class="feature-card">
+                    <p class="feature-title">📊 数字审计 (Audit)</p>
+                    <p class="feature-desc">
+                      每一张标签的打印都有痕迹可循，支持 Webhook
+                      实时上报业务生命周期。
+                    </p>
+                  </div>
+                  <div class="feature-card">
+                    <p class="feature-title">🔬 诊断实验室 (Lab)</p>
+                    <p class="feature-desc">
+                      内置 REPL
+                      控制台与深度指纹提取工具，方便维护人员直接与硬件进行协议级交互。
+                    </p>
+                  </div>
+                </div>
+
+                <div class="about-footer">
+                  ZL.Print Engine Version: 2.0.0-PRO | Build 2024.12
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <!-- Preview Modal -->
+    <div id="preview-modal" class="modal-overlay">
+      <div class="modal-content">
+        <span class="modal-close" data-action="close-preview-modal"
+          >&times;</span
+        >
+        <div class="card-title" id="preview-title">
+          作业渲染预览 (Replacing Variables)
+        </div>
+        <div id="preview-loader" class="modal-loader">
+          <div class="loader"></div>
+          <p class="modal-loader-text">正在从边缘引擎渲染图片...</p>
+        </div>
+        <img id="modal-preview-img" src="" alt="Preview" />
+        <div class="text-right">
+          <button
+            data-action="close-preview-modal"
+            class="btn btn-outline"
+            data-i18n="btn_cancel"
+          >
+            关闭
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Login Modal -->
+    <div id="login-modal" class="modal-overlay">
+      <div class="modal-content modal-sm">
+        <div class="card-title" data-i18n="auth_title">系统授权 (Auth)</div>
+        <p class="auth-desc" data-i18n="auth_desc">
+          部分操作（如配置同步、下达指令）需要身份授权。访客模式仅供功能探索。
+        </p>
+        <div class="input-group">
+          <label data-i18n="label_username">账号 (Username)</label
+          ><input type="text" id="login-username" placeholder="admin" />
+        </div>
+        <div class="input-group">
+          <label data-i18n="label_password">口令 (Password)</label
+          ><input type="password" id="login-password" placeholder="admin123" />
+        </div>
+        <div class="stack-actions-lg">
+          <button
+            data-action="close-login-modal"
+            class="btn btn-outline flex-1"
+            data-i18n="btn_cancel"
+          >
+            取消
+          </button>
+          <button
+            id="btn-do-login"
+            data-action="perform-login"
+            class="btn btn-primary flex-2"
+            data-i18n="btn_login"
+          >
+            确认登入
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <script src="/atomprint-sdk.js"></script>
+    <script src="/js/app.js"></script>
+  </body>
+</html>

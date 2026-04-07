@@ -1,0 +1,6 @@
+PartNumber,BatchID,Weight,ExpiryDate,QRCodeURL
+SN-2026-X1,B001,1.5kg,2026-12-01,https://p.io/b1
+SN-2026-X2,B001,1.48kg,2026-12-01,https://p.io/b2
+SN-2026-X3,B002,1.52kg,2026-12-01,https://p.io/b3
+SN-2026-X4,B002,1.50kg,2026-12-01,https://p.io/b4
+SN-2026-X5,B003,1.49kg,2026-12-01,https://p.io/b5

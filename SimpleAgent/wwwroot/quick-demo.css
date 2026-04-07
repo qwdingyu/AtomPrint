@@ -1,0 +1,230 @@
+:root {
+    --bg: #0a0f18;
+    --card: #121a2a;
+    --line: rgba(255, 255, 255, 0.14);
+    --text: #eef3ff;
+    --muted: #a6b4d4;
+    --ok: #34d399;
+    --err: #f87171;
+    --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+    --sans: "Outfit", system-ui, sans-serif;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    color: var(--text);
+    font-family: var(--sans);
+    background: radial-gradient(circle at 10% 0%, rgba(52, 211, 153, 0.2), transparent 35%), var(--bg);
+}
+
+.shell {
+    max-width: 920px;
+    margin: 0 auto;
+    padding: 20px 14px 36px;
+}
+
+.hero {
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: linear-gradient(140deg, rgba(52, 211, 153, 0.16), rgba(18, 26, 42, 0.92));
+    padding: 16px;
+    margin-bottom: 12px;
+}
+
+.badge {
+    display: inline-flex;
+    border: 1px solid rgba(52, 211, 153, 0.4);
+    background: rgba(52, 211, 153, 0.16);
+    color: #c6ffe4;
+    border-radius: 999px;
+    padding: 3px 9px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.hero h1 {
+    margin: 8px 0;
+    font-size: 1.45rem;
+}
+
+.hero p {
+    margin: 0;
+    color: var(--muted);
+}
+
+.hero-actions {
+    margin-top: 10px;
+}
+
+.card {
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: rgba(18, 26, 42, 0.94);
+    padding: 14px;
+    margin-bottom: 12px;
+}
+
+.status {
+    border: 1px solid rgba(52, 211, 153, 0.4);
+    background: rgba(52, 211, 153, 0.14);
+    color: #d4ffe8;
+    border-radius: 10px;
+    padding: 8px 10px;
+    margin-bottom: 10px;
+}
+
+.status.error {
+    border-color: rgba(248, 113, 113, 0.45);
+    background: rgba(248, 113, 113, 0.15);
+    color: #ffd7d7;
+}
+
+.form-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+}
+
+label {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 13px;
+    color: #c9d6f3;
+}
+
+.full {
+    grid-column: 1 / -1;
+}
+
+.option-label {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    color: #d4def5;
+    font-size: 12px;
+}
+
+.option-label input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    accent-color: #34d399;
+}
+
+input,
+select,
+textarea,
+button {
+    font: inherit;
+}
+
+input,
+select,
+textarea {
+    width: 100%;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: #0b1220;
+    color: var(--text);
+    padding: 9px 10px;
+}
+
+textarea {
+    font-family: var(--mono);
+    resize: vertical;
+}
+
+.inline {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+.inline input {
+    flex: 1;
+}
+
+.actions {
+    margin-top: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.btn {
+    border-radius: 10px;
+    border: 1px solid transparent;
+    padding: 8px 12px;
+    cursor: pointer;
+    text-decoration: none;
+}
+
+.btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.btn-primary {
+    color: #082116;
+    font-weight: 700;
+    background: linear-gradient(120deg, #34d399, #6ee7b7);
+}
+
+.btn-ghost {
+    border-color: rgba(166, 180, 212, 0.45);
+    color: #d4def5;
+    background: transparent;
+}
+
+.btn-soft {
+    border-color: rgba(255, 255, 255, 0.18);
+    color: #d4def5;
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.head-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+}
+
+.head-row h2 {
+    margin: 0;
+    font-size: 1rem;
+}
+
+.response-meta {
+    margin-bottom: 8px;
+    font-size: 12px;
+    color: #9be9c8;
+}
+
+.response-meta.warn {
+    color: #fbbf24;
+}
+
+.code {
+    margin: 0;
+    height: 320px;
+    overflow: auto;
+    border: 1px solid rgba(166, 180, 212, 0.36);
+    border-radius: 12px;
+    background: #0a1220;
+    padding: 10px;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+@media (max-width: 720px) {
+    .form-grid {
+        grid-template-columns: 1fr;
+    }
+}

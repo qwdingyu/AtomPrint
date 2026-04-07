@@ -1,0 +1,65 @@
+name: simpleagent-release-guard
+
+on:
+  push:
+    paths:
+      - "AtomEditor/**"
+      - "SimpleAgent/**"
+      - "WebAgent/wwwroot/**"
+      - "Tools/Preflight/**"
+      - "build_portable.js"
+      - "publish_simpleagent.sh"
+      - "build_simpleagent_portable.js"
+      - "frontend_pack_common.js"
+      - ".github/workflows/simpleagent-release-guard.yml"
+  pull_request:
+    paths:
+      - "AtomEditor/**"
+      - "SimpleAgent/**"
+      - "WebAgent/wwwroot/**"
+      - "Tools/Preflight/**"
+      - "build_portable.js"
+      - "publish_simpleagent.sh"
+      - "build_simpleagent_portable.js"
+      - "frontend_pack_common.js"
+      - ".github/workflows/simpleagent-release-guard.yml"
+
+jobs:
+  release-guard:
+    runs-on: ubuntu-latest
+    env:
+      BUILD_FRONTEND_PORTABLE: "true"
+      RUN_PREFLIGHT: "false"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Guard BUILD_FRONTEND_PORTABLE Default
+        run: |
+          set -euo pipefail
+          rg -n 'BUILD_FRONTEND_PORTABLE="\$\{BUILD_FRONTEND_PORTABLE:-true\}"' publish_simpleagent.sh
+          echo "PASS: publish_simpleagent.sh keeps BUILD_FRONTEND_PORTABLE default true."
+
+      - name: Validate No External Network Refs In Web Frontends
+        run: bash Tools/Preflight/check_no_external_frontend_refs.sh
+
+      - name: Run SimpleAgent Smoke
+        run: bash Tools/Preflight/simpleagent_smoke_check.sh
+
+      - name: Publish SimpleAgent (linux-x64)
+        run: ./publish_simpleagent.sh --runtime linux-x64 --no-preflight --no-pack
+
+      - name: Validate Portable Outputs Have No External Refs
+        run: bash Tools/Preflight/check_no_external_frontend_refs.sh --include-portable

@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <Version>1.0.0</Version>
+    <Authors>ZL.Print</Authors>
+    <AssemblyName>ZL.Print.Sentinel</AssemblyName>
+    <RootNamespace>ZL.Print.Sentinel</RootNamespace>
+    <Description>Advanced Diagnostic and Monitoring Extension for ZL.Print</Description>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <!-- <NoWarn>CS0168;CS0219</NoWarn> -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../ZL.Print/ZL.Print.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.0" />
+  </ItemGroup>
+
+</Project>

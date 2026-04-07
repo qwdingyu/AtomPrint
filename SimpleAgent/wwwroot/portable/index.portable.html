@@ -1,0 +1,2272 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AtomPrint SimpleAgent | 快速打印体验</title>
+    <style data-inline-from="/simple-demo.css">
+:root {
+    --bg: #090d14;
+    --bg-soft: #0f1522;
+    --card: rgba(15, 21, 34, 0.88);
+    --line: rgba(255, 255, 255, 0.14);
+    --text: #f4f7ff;
+    --text-dim: #9aa7c7;
+    --primary: #34d399;
+    --primary-strong: #10b981;
+    --warn: #f59e0b;
+    --danger: #f43f5e;
+    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: "Outfit", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+html,
+body {
+    margin: 0;
+    padding: 0;
+    background:
+        radial-gradient(circle at 10% 0%, rgba(52, 211, 153, 0.2), transparent 35%),
+        radial-gradient(circle at 100% 0%, rgba(245, 158, 11, 0.16), transparent 40%),
+        var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+}
+
+.app-shell {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 24px 18px 36px;
+}
+
+.hero {
+    padding: 20px 22px;
+    border: 1px solid var(--line);
+    background: linear-gradient(150deg, rgba(16, 185, 129, 0.15), rgba(15, 21, 34, 0.9) 40%);
+    border-radius: 16px;
+    margin-bottom: 14px;
+}
+
+.hero h1 {
+    margin: 8px 0;
+    font-size: 1.85rem;
+    letter-spacing: 0.2px;
+}
+
+.hero p {
+    margin: 0;
+    color: var(--text-dim);
+    line-height: 1.5;
+}
+
+.hero-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(52, 211, 153, 0.16);
+    border: 1px solid rgba(52, 211, 153, 0.4);
+    color: #b7ffd8;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 600;
+}
+
+.panel {
+    border: 1px solid var(--line);
+    background: var(--card);
+    border-radius: 14px;
+    padding: 16px;
+    margin-bottom: 14px;
+    backdrop-filter: blur(8px);
+}
+
+.status-bar {
+    margin-bottom: 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(52, 211, 153, 0.38);
+    background: rgba(16, 185, 129, 0.16);
+    color: #d5ffe9;
+    padding: 9px 12px;
+    font-size: 0.9rem;
+}
+
+.status-bar.error {
+    border-color: rgba(244, 63, 94, 0.45);
+    background: rgba(244, 63, 94, 0.18);
+    color: #ffd5de;
+}
+
+.panel h2 {
+    margin-top: 0;
+    margin-bottom: 12px;
+    font-size: 1.08rem;
+    letter-spacing: 0.25px;
+}
+
+.panel-guide ol {
+    margin: 0;
+    padding-left: 20px;
+    color: var(--text-dim);
+    line-height: 1.65;
+}
+
+.experience-switch {
+    display: inline-flex;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.mode-pill {
+    border-radius: 999px;
+    border: 1px solid rgba(130, 152, 194, 0.42);
+    background: rgba(15, 21, 34, 0.8);
+    color: #c3d0f0;
+    padding: 6px 12px;
+    cursor: pointer;
+}
+
+.mode-pill.active {
+    color: #03130c;
+    border-color: transparent;
+    background: linear-gradient(120deg, #6ee7b7, #34d399);
+    font-weight: 700;
+}
+
+.experience-hint {
+    color: var(--text-dim);
+    font-size: 0.8rem;
+    margin-bottom: 8px;
+}
+
+.layout-grid {
+    display: grid;
+    gap: 14px;
+    grid-template-columns: 1fr 1fr;
+}
+
+.field-grid {
+    display: grid;
+    gap: 10px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.field-full {
+    grid-column: 1 / -1;
+}
+
+label {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 0.86rem;
+    color: #c4d1ef;
+}
+
+.hint-text {
+    color: var(--text-dim);
+    font-size: 0.75rem;
+    line-height: 1.4;
+}
+
+.key-status-card {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: rgba(7, 12, 21, 0.55);
+    padding: 10px;
+    font-size: 0.78rem;
+}
+
+.runtime-info-card {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: rgba(7, 12, 21, 0.55);
+    padding: 10px;
+    font-size: 0.78rem;
+}
+
+.runtime-info-text {
+    margin-top: 6px;
+    color: #d8e4ff;
+}
+
+.advanced-settings {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: rgba(7, 12, 21, 0.55);
+    padding: 10px;
+}
+
+.advanced-settings > summary {
+    cursor: pointer;
+    color: #d8e4ff;
+    font-size: 0.84rem;
+    font-weight: 600;
+}
+
+.advanced-settings-grid {
+    display: grid;
+    gap: 10px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-top: 10px;
+}
+
+.key-status-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+}
+
+.key-status-header h2 {
+    margin: 0;
+}
+
+.key-status-text {
+    color: #d8e4ff;
+    margin-bottom: 4px;
+}
+
+.key-status-meta {
+    color: var(--text-dim);
+    margin-bottom: 4px;
+}
+
+.key-status-path {
+    font-family: var(--mono);
+    color: #b8ffd7;
+    word-break: break-all;
+}
+
+input,
+select,
+textarea,
+button {
+    font: inherit;
+}
+
+input,
+select,
+textarea {
+    width: 100%;
+    border: 1px solid var(--line);
+    background: rgba(7, 12, 21, 0.85);
+    border-radius: 10px;
+    color: var(--text);
+    padding: 9px 10px;
+}
+
+textarea {
+    resize: vertical;
+    min-height: 90px;
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    line-height: 1.5;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+    outline: none;
+    border-color: rgba(52, 211, 153, 0.7);
+    box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.2);
+}
+
+.inline-field {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+.inline-field input {
+    flex: 1;
+}
+
+.inline-field .btn {
+    white-space: nowrap;
+}
+
+.inline-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 12px;
+}
+
+.inline-actions a.btn {
+    display: inline-flex;
+    align-items: center;
+    text-decoration: none;
+}
+
+.btn {
+    border-radius: 10px;
+    border: 1px solid transparent;
+    padding: 9px 14px;
+    cursor: pointer;
+    transition: 0.2s ease;
+}
+
+.btn-primary {
+    color: #062115;
+    background: linear-gradient(120deg, var(--primary), #6ee7b7);
+    font-weight: 700;
+}
+
+.btn-primary:hover {
+    transform: translateY(-1px);
+    background: linear-gradient(120deg, var(--primary-strong), #6ee7b7);
+}
+
+.btn-outline {
+    background: transparent;
+    border-color: rgba(130, 152, 194, 0.45);
+    color: #d2dcf5;
+}
+
+.btn-outline:hover {
+    border-color: rgba(52, 211, 153, 0.65);
+    color: #c0ffe0;
+}
+
+.btn-subtle {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.15);
+    color: var(--text-dim);
+}
+
+.btn-subtle:hover {
+    color: #fff;
+}
+
+.mode-switch {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 12px;
+    flex-wrap: wrap;
+}
+
+.mode-btn {
+    border: 1px solid rgba(130, 152, 194, 0.42);
+    border-radius: 999px;
+    padding: 6px 12px;
+    background: rgba(15, 21, 34, 0.8);
+    color: #c3d0f0;
+    cursor: pointer;
+}
+
+.mode-btn.active {
+    color: #03130c;
+    border-color: transparent;
+    background: linear-gradient(120deg, #6ee7b7, #34d399);
+    font-weight: 700;
+}
+
+.mode-panel {
+    display: none;
+}
+
+.mode-panel.active {
+    display: block;
+    animation: fadeIn 0.18s ease;
+}
+
+@keyframes fadeIn {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.code-block {
+    margin: 0;
+    border-radius: 12px;
+    border: 1px solid rgba(130, 152, 194, 0.34);
+    background: rgba(8, 13, 23, 0.92);
+    color: #d3f8e6;
+    padding: 12px;
+    min-height: 160px;
+    overflow: auto;
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+#responsePreview {
+    height: 320px;
+    overflow: auto;
+}
+
+.response-meta {
+    margin-bottom: 8px;
+    font-size: 0.76rem;
+    color: #9be9c8;
+}
+
+.response-meta.warn {
+    color: #fbbf24;
+}
+
+body.ui-mode-newbie .expert-only {
+    display: none !important;
+}
+
+code {
+    font-family: var(--mono);
+    color: #c2f6e0;
+}
+
+@media (max-width: 980px) {
+    .layout-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 640px) {
+    .app-shell {
+        padding: 14px 12px 24px;
+    }
+
+    .hero h1 {
+        font-size: 1.35rem;
+    }
+
+    .field-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .advanced-settings-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+</style>
+    <script data-inline-from="/atomprint-sdk.js">
+/**
+ * AtomPrint SDK v2.0.0
+ * - StrictMode/API Key friendly
+ * - Unified error handling + timeout
+ * - Covers print/layout/monitoring/discovery/auth APIs
+ */
+class AtomPrint {
+    /**
+     * @param {string} baseUrl WebAgent base URL, e.g. http://127.0.0.1:5099
+     * @param {object|string} options string keeps backward compatibility (token)
+     */
+    constructor(baseUrl = '', options = {}) {
+        this.baseUrl = (baseUrl || (typeof window !== 'undefined' ? window.location.origin : '')).replace(/\/$/, '');
+        this.timeoutMs = 15000;
+        this.apiKey = '';
+        this.bearerToken = '';
+        this.rawAuthorization = '';
+        this.dispatchMode = '';
+
+        if (typeof options === 'string') {
+            this.setToken(options);
+        } else if (options && typeof options === 'object') {
+            if (options.timeoutMs) this.timeoutMs = options.timeoutMs;
+            if (options.apiKey) this.apiKey = options.apiKey;
+            if (options.bearerToken) this.setBearerToken(options.bearerToken);
+            if (options.token) this.setToken(options.token);
+            if (options.dispatchMode) this.setDispatchMode(options.dispatchMode);
+        }
+    }
+
+    setBaseUrl(baseUrl) {
+        this.baseUrl = (baseUrl || '').replace(/\/$/, '');
+    }
+
+    setApiKey(apiKey) {
+        this.apiKey = (apiKey || '').trim();
+    }
+
+    setBearerToken(token) {
+        const value = (token || '').trim();
+        this.bearerToken = value.replace(/^Bearer\s+/i, '');
+    }
+
+    /**
+     * Backward compatibility:
+     * - if starts with "Bearer ", use bearer token
+     * - otherwise put into Authorization as raw value
+     */
+    setToken(token) {
+        const value = (token || '').trim();
+        if (!value) {
+            this.bearerToken = '';
+            this.rawAuthorization = '';
+            return;
+        }
+
+        if (/^Bearer\s+/i.test(value)) {
+            this.setBearerToken(value);
+            this.rawAuthorization = '';
+            return;
+        }
+
+        this.rawAuthorization = value;
+    }
+
+    setTimeout(timeoutMs) {
+        const parsed = Number(timeoutMs);
+        if (Number.isFinite(parsed) && parsed > 0) {
+            this.timeoutMs = parsed;
+        }
+    }
+
+    setDispatchMode(mode) {
+        const value = (mode || '').trim().toLowerCase();
+        if (value === 'queued' || value === 'inline') {
+            this.dispatchMode = value;
+            return;
+        }
+
+        this.dispatchMode = '';
+    }
+
+    async printRaw(address, content, type = 'tcp', protocol = 'ZPL', options = {}) {
+        return this._request('POST', '/api/print/text', {
+            body: {
+                taskId: options.taskId || this._generateUUID(),
+                priority: this._normalizePriority(options.priority),
+                partitionKey: this._normalizePartitionKey(options.partitionKey),
+                address,
+                content,
+                type,
+                protocol,
+                dispatchMode: this._resolveDispatchMode(options)
+            }
+        });
+    }
+
+    async printTemplate(address, templateContent, variables = {}, type = 'tcp', protocol = 'ZPL', options = {}) {
+        return this._request('POST', '/api/print/template', {
+            body: {
+                taskId: options.taskId || this._generateUUID(),
+                priority: this._normalizePriority(options.priority),
+                partitionKey: this._normalizePartitionKey(options.partitionKey),
+                address,
+                templateContent,
+                variables,
+                type,
+                protocol,
+                dispatchMode: this._resolveDispatchMode(options)
+            }
+        });
+    }
+
+    async printImage(address, base64Image, x = 0, y = 0, type = 'tcp', protocol = 'ZPL', options = {}) {
+        return this._request('POST', '/api/print/image', {
+            body: {
+                taskId: options.taskId || this._generateUUID(),
+                priority: this._normalizePriority(options.priority),
+                partitionKey: this._normalizePartitionKey(options.partitionKey),
+                address,
+                base64Image,
+                x,
+                y,
+                type,
+                protocol,
+                dispatchMode: this._resolveDispatchMode(options)
+            }
+        });
+    }
+
+    async printPdf(address, base64Pdf, dpi = 203, type = 'tcp', protocol = 'ZPL', options = {}) {
+        return this._request('POST', '/api/print/pdf', {
+            body: {
+                taskId: options.taskId || this._generateUUID(),
+                priority: this._normalizePriority(options.priority),
+                partitionKey: this._normalizePartitionKey(options.partitionKey),
+                address,
+                base64Pdf,
+                dpi,
+                type,
+                protocol,
+                dispatchMode: this._resolveDispatchMode(options)
+            }
+        });
+    }
+
+    async getStatus(address, type = 'tcp', protocol = 'ZPL') {
+        return this._request('GET', '/api/print/status', {
+            query: { address, type, protocolType: protocol }
+        });
+    }
+
+    async getPrintJob(taskId) {
+        return this._request('GET', `/api/print/jobs/${encodeURIComponent(taskId || '')}`);
+    }
+
+    async waitPrintJob(taskId, options = {}) {
+        const timeoutMs = Number(options.timeoutMs || 60000);
+        const intervalMs = Number(options.intervalMs || 600);
+        const start = Date.now();
+
+        while (Date.now() - start <= timeoutMs) {
+            const resp = await this.getPrintJob(taskId);
+            if (!resp || resp.success === false) {
+                return resp;
+            }
+
+            const payload = resp.data || {};
+            const status = (payload.status || payload.Status || '').toString();
+            if (status === 'Success' || status === 'DeadLetter' || status === 'Error') {
+                return resp;
+            }
+
+            await new Promise(resolve => setTimeout(resolve, intervalMs));
+        }
+
+        return {
+            success: false,
+            statusCode: 0,
+            message: `waitPrintJob timeout after ${timeoutMs}ms`,
+            data: { taskId }
+        };
+    }
+
+    async smartPrint(templateName, data, printerId = null) {
+        return this._request('POST', '/api/template/print', {
+            body: { templateName, data, printerId }
+        });
+    }
+
+    async printLayout(address, layout, options = {}) {
+        return this._request('POST', '/api/layout/print', {
+            body: {
+                taskId: options.taskId || this._generateUUID(),
+                type: options.type || 'tcp',
+                address,
+                protocol: options.protocol || 'ZPL',
+                dpi: options.dpi || 203,
+                layout,
+                variables: options.variables || {}
+            }
+        });
+    }
+
+    async previewLayout(layout) {
+        return this._request('POST', '/api/layout/preview', {
+            body: layout,
+            responseType: 'blob'
+        });
+    }
+
+    async discover() {
+        return this._request('GET', '/api/discovery/printers');
+    }
+
+    async authMe() {
+        return this._request('GET', '/api/auth/me');
+    }
+
+    async getPool() {
+        return this._request('GET', '/api/monitoring/pool');
+    }
+
+    async getPrintersStatus() {
+        return this._request('GET', '/api/monitoring/printers-status');
+    }
+
+    async _request(method, path, options = {}) {
+        const query = options.query || null;
+        const responseType = options.responseType || 'json';
+        const timeoutMs = options.timeoutMs || this.timeoutMs;
+
+        const url = new URL(`${this.baseUrl}${path}`);
+        if (query) {
+            for (const [key, value] of Object.entries(query)) {
+                if (value !== undefined && value !== null) {
+                    url.searchParams.set(key, String(value));
+                }
+            }
+        }
+
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+        try {
+            const headers = this._buildHeaders();
+            const init = {
+                method,
+                headers,
+                signal: controller.signal
+            };
+
+            if (options.body !== undefined) {
+                init.body = JSON.stringify(options.body);
+            }
+
+            const response = await fetch(url.toString(), init);
+
+            if (responseType === 'blob') {
+                const body = await response.blob();
+                if (!response.ok) {
+                    return {
+                        success: false,
+                        statusCode: response.status,
+                        message: `HTTP ${response.status}`,
+                        error: await this._safeReadText(body)
+                    };
+                }
+                return { success: true, statusCode: response.status, data: body };
+            }
+
+            const parsed = await this._safeParseJson(response);
+            if (!response.ok) {
+                return {
+                    success: false,
+                    statusCode: response.status,
+                    message: parsed && parsed.message ? parsed.message : `HTTP ${response.status}`,
+                    data: parsed
+                };
+            }
+
+            return parsed;
+        } catch (error) {
+            const isAbort = error && error.name === 'AbortError';
+            return {
+                success: false,
+                statusCode: 0,
+                message: isAbort ? `Request timeout after ${timeoutMs}ms` : (error && error.message ? error.message : 'Network error')
+            };
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
+    _buildHeaders() {
+        const headers = { 'Content-Type': 'application/json' };
+
+        if (this.apiKey) {
+            headers['X-Atom-ApiKey'] = this.apiKey;
+        } else if (this.bearerToken) {
+            headers['Authorization'] = `Bearer ${this.bearerToken}`;
+        } else if (this.rawAuthorization) {
+            headers['Authorization'] = this.rawAuthorization;
+        }
+
+        return headers;
+    }
+
+    async _safeParseJson(response) {
+        const text = await response.text();
+        if (!text) return {};
+
+        try {
+            return JSON.parse(text);
+        } catch {
+            return { success: response.ok, message: text };
+        }
+    }
+
+    async _safeReadText(blob) {
+        try {
+            return await blob.text();
+        } catch {
+            return '';
+        }
+    }
+
+    _resolveDispatchMode(options = {}) {
+        const local = (options.dispatchMode || '').trim().toLowerCase();
+        if (local === 'queued' || local === 'inline') {
+            return local;
+        }
+
+        if (this.dispatchMode === 'queued' || this.dispatchMode === 'inline') {
+            return this.dispatchMode;
+        }
+
+        return '';
+    }
+
+    _normalizePriority(priority) {
+        const parsed = Number(priority);
+        if (!Number.isFinite(parsed)) return 0;
+        if (parsed > 100) return 100;
+        if (parsed < -100) return -100;
+        return Math.trunc(parsed);
+    }
+
+    _normalizePartitionKey(partitionKey) {
+        const value = (partitionKey || '').trim();
+        return value;
+    }
+
+    _generateUUID() {
+        return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+            const r = Math.random() * 16 | 0;
+            const v = c === 'x' ? r : (r & 0x3 | 0x8);
+            return v.toString(16);
+        });
+    }
+}
+
+if (typeof window !== 'undefined') {
+    window.AtomPrint = AtomPrint;
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+    module.exports = AtomPrint;
+}
+
+</script>
+    <script data-inline-from="/simple-demo.js">
+window.addEventListener("DOMContentLoaded", function () {
+(function () {
+  "use strict";
+
+  const state = {
+    mode: "text",
+    uiMode: "newbie",
+    strictMode: true,
+    lastPrintType: "tcp",
+    isSubmitting: false,
+    pendingTaskIds: new Set(),
+    lastResponseTimestampMs: null
+  };
+  const QUICK_CONFIG_STORAGE_KEY = "simpleagent_quick_config_v1";
+
+  const refs = {
+    baseUrl: document.getElementById("baseUrl"),
+    apiKey: document.getElementById("apiKey"),
+    copyApiKey: document.getElementById("copyApiKey"),
+    experienceSwitch: document.getElementById("experienceSwitch"),
+    modeNewbie: document.getElementById("modeNewbie"),
+    modeExpert: document.getElementById("modeExpert"),
+    experienceHint: document.getElementById("experienceHint"),
+    printType: document.getElementById("printType"),
+    protocol: document.getElementById("protocol"),
+    address: document.getElementById("address"),
+    taskId: document.getElementById("taskId"),
+    regenTaskId: document.getElementById("regenTaskId"),
+    checkCapabilities: document.getElementById("checkCapabilities"),
+    fillExample: document.getElementById("fillExample"),
+    clearResponse: document.getElementById("clearResponse"),
+    clearResponseTop: document.getElementById("clearResponseTop"),
+    refreshKeyStatus: document.getElementById("refreshKeyStatus"),
+    runSelfCheck: document.getElementById("runSelfCheck"),
+    runtimeInfoText: document.getElementById("runtimeInfoText"),
+    advancedSettings: document.getElementById("advancedSettings"),
+    modeSwitch: document.getElementById("modeSwitch"),
+    sendPrint: document.getElementById("sendPrint"),
+    queryStatus: document.getElementById("queryStatus"),
+    statusBar: document.getElementById("statusBar"),
+    keyStatusText: document.getElementById("keyStatusText"),
+    keyStatusMeta: document.getElementById("keyStatusMeta"),
+    keyStatusPath: document.getElementById("keyStatusPath"),
+    requestPreview: document.getElementById("requestPreview"),
+    responsePreview: document.getElementById("responsePreview"),
+    responseMeta: document.getElementById("responseMeta"),
+    copyCurl: document.getElementById("copyCurl"),
+    curlPreview: document.getElementById("curlPreview"),
+    textContent: document.getElementById("textContent"),
+    templateContent: document.getElementById("templateContent"),
+    templateVariables: document.getElementById("templateVariables"),
+    imageFile: document.getElementById("imageFile"),
+    imageX: document.getElementById("imageX"),
+    imageY: document.getElementById("imageY"),
+    imageBase64: document.getElementById("imageBase64"),
+    pdfFile: document.getElementById("pdfFile"),
+    pdfDpi: document.getElementById("pdfDpi"),
+    pdfBase64: document.getElementById("pdfBase64")
+  };
+
+  init();
+
+  function init() {
+    const savedQuickConfig = loadQuickConfig();
+    state.uiMode = loadUiMode();
+    applyUiMode(state.uiMode);
+    refs.baseUrl.value = savedQuickConfig.baseUrl || window.location.origin;
+    if (savedQuickConfig.printType) {
+      refs.printType.value = savedQuickConfig.printType;
+    }
+    if (savedQuickConfig.protocol) {
+      refs.protocol.value = savedQuickConfig.protocol;
+    }
+    state.lastPrintType = refs.printType.value || "tcp";
+    refs.taskId.value = generateTaskId();
+    applyExampleForMode("text");
+    if (savedQuickConfig.address) {
+      refs.address.value = savedQuickConfig.address;
+    }
+    updateAddressPlaceholder();
+    updateCurlPreview();
+
+    refs.experienceSwitch.addEventListener("click", onUiModeSwitch);
+    refs.copyApiKey.addEventListener("click", onCopyApiKey);
+    refs.modeSwitch.addEventListener("click", onModeSwitch);
+    refs.regenTaskId.addEventListener("click", () => {
+      refs.taskId.value = generateTaskId();
+      updateCurlPreview();
+    });
+    refs.fillExample.addEventListener("click", () => {
+      applyExampleForMode(state.mode);
+      renderMessage("已填充可直接发送的测试样例，用于快速验证链路。", true);
+      renderResponse({
+        success: true,
+        message: "本地测试样例已填充，可直接点击“发送打印请求”。",
+        data: {
+          mode: state.mode,
+          type: refs.printType.value,
+          address: refs.address.value,
+          taskId: refs.taskId.value
+        }
+      });
+      updateCurlPreview();
+    });
+    refs.clearResponse.addEventListener("click", onClearResponse);
+    refs.clearResponseTop.addEventListener("click", onClearResponse);
+    refs.refreshKeyStatus.addEventListener("click", loadRuntimeKeyStatus);
+    refs.runSelfCheck.addEventListener("click", onRunSelfCheck);
+    refs.baseUrl.addEventListener("change", () => {
+      persistQuickConfig();
+      loadRuntimeInfo();
+      loadRuntimeKeyStatus();
+    });
+    refs.printType.addEventListener("change", () => {
+      syncAddressWithPrintType();
+      updateAddressPlaceholder();
+      persistQuickConfig();
+      updateCurlPreview();
+    });
+    refs.protocol.addEventListener("change", () => {
+      persistQuickConfig();
+      updateCurlPreview();
+    });
+    refs.address.addEventListener("input", persistQuickConfig);
+
+    refs.checkCapabilities.addEventListener("click", onCheckCapabilities);
+    refs.sendPrint.addEventListener("click", onSendPrint);
+    refs.queryStatus.addEventListener("click", onQueryStatus);
+    refs.copyCurl.addEventListener("click", onCopyCurl);
+
+    [
+      refs.baseUrl,
+      refs.apiKey,
+      refs.printType,
+      refs.protocol,
+      refs.address,
+      refs.taskId,
+      refs.textContent,
+      refs.templateContent,
+      refs.templateVariables,
+      refs.imageBase64,
+      refs.pdfBase64,
+      refs.pdfDpi
+    ].forEach((el) => {
+      el.addEventListener("input", updateCurlPreview);
+    });
+
+    loadRuntimeKeyStatus();
+    loadRuntimeInfo();
+  }
+
+  function onModeSwitch(evt) {
+    const button = evt.target.closest(".mode-btn");
+    if (!button) {
+      return;
+    }
+
+    const mode = button.getAttribute("data-mode");
+    if (!mode || mode === state.mode) {
+      return;
+    }
+
+    if (state.uiMode === "newbie" && mode !== "text") {
+      renderMessage("新手模式仅保留文本打印。切换到专家模式可使用全部能力。", false);
+      return;
+    }
+
+    state.mode = mode;
+    document.querySelectorAll(".mode-btn").forEach((item) => item.classList.remove("active"));
+    document.querySelectorAll(".mode-panel").forEach((item) => item.classList.remove("active"));
+    button.classList.add("active");
+    document.querySelector(`[data-panel="${mode}"]`)?.classList.add("active");
+    updateCurlPreview();
+  }
+
+  function onUiModeSwitch(evt) {
+    const button = evt.target.closest("[data-ui-mode]");
+    if (!button) {
+      return;
+    }
+
+    const nextMode = button.getAttribute("data-ui-mode");
+    if (!nextMode || nextMode === state.uiMode) {
+      return;
+    }
+
+    applyUiMode(nextMode);
+    persistUiMode(nextMode);
+    if (nextMode === "newbie") {
+      renderMessage("已切换到新手模式。页面已收敛为最少参数。", true);
+    } else {
+      renderMessage("已切换到专家模式。已展示全部调试能力。", true);
+    }
+  }
+
+  function applyUiMode(mode) {
+    state.uiMode = mode === "expert" ? "expert" : "newbie";
+    document.body.classList.toggle("ui-mode-newbie", state.uiMode === "newbie");
+    refs.modeNewbie.classList.toggle("active", state.uiMode === "newbie");
+    refs.modeExpert.classList.toggle("active", state.uiMode === "expert");
+
+    refs.experienceHint.textContent = state.uiMode === "newbie"
+      ? "新手模式：默认最少参数，优先保证首单成功。"
+      : "专家模式：开放模板/图片/PDF与完整调试能力。";
+
+    if (state.uiMode === "newbie") {
+      refs.advancedSettings.open = false;
+      if (state.mode !== "text") {
+        state.mode = "text";
+        document.querySelectorAll(".mode-btn").forEach((item) => item.classList.remove("active"));
+        document.querySelectorAll(".mode-panel").forEach((item) => item.classList.remove("active"));
+        document.querySelector('.mode-btn[data-mode="text"]')?.classList.add("active");
+        document.querySelector('[data-panel="text"]')?.classList.add("active");
+      }
+    }
+  }
+
+  function loadUiMode() {
+    try {
+      const raw = localStorage.getItem("simpleagent_ui_mode");
+      return raw === "expert" ? "expert" : "newbie";
+    } catch {
+      return "newbie";
+    }
+  }
+
+  function persistUiMode(mode) {
+    try {
+      localStorage.setItem("simpleagent_ui_mode", mode);
+    } catch {
+      // ignore
+    }
+  }
+
+  async function onCopyApiKey() {
+    const value = (refs.apiKey.value || "").trim();
+    if (!value) {
+      renderMessage("当前没有可复制的 API Key。", false);
+      return;
+    }
+
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        await navigator.clipboard.writeText(value);
+      } else {
+        refs.apiKey.focus();
+        refs.apiKey.select();
+        document.execCommand("copy");
+      }
+      renderMessage("API Key 已复制到剪贴板。", true);
+    } catch {
+      renderMessage("复制失败，请手工复制 API Key。", false);
+    }
+  }
+
+  async function onCheckCapabilities() {
+    try {
+      const baseUrl = normalizeBaseUrl(refs.baseUrl.value);
+      if (!baseUrl) {
+        renderMessage("请先填写 API Base URL。", false);
+        return;
+      }
+
+      const response = await fetch(`${baseUrl}/api/capabilities`, {
+        method: "GET",
+        headers: buildHeaders(refs.apiKey.value)
+      });
+      const payload = await safeJson(response);
+      renderResponse(payload);
+      if (response.ok) {
+        renderMessage("capabilities 检测完成。", true);
+      } else {
+        renderMessage(
+          `capabilities 检测失败（HTTP ${response.status}）。${buildActionHint(extractErrorCode(payload), payload && payload.message ? payload.message : "")}`,
+          false
+        );
+      }
+    } catch (error) {
+      renderResponse({
+        success: false,
+        message: "capabilities 请求异常",
+        data: {
+          error: String(error && error.message ? error.message : error)
+        }
+      });
+      renderMessage(`capabilities 请求异常: ${error.message || error}`, false);
+    }
+  }
+
+  async function loadRuntimeInfo() {
+    refs.runtimeInfoText.textContent = "正在读取...";
+    try {
+      const baseUrl = normalizeBaseUrl(refs.baseUrl.value) || window.location.origin;
+      const response = await fetch(`${baseUrl}/api/runtime/info`, { method: "GET" });
+      const payload = await safeJson(response);
+      if (!response.ok || !payload || !payload.success || !payload.data) {
+        refs.runtimeInfoText.textContent = "读取失败，请确认服务地址。";
+        return;
+      }
+
+      const data = payload.data;
+      state.strictMode = !!data.strictMode;
+      refs.runtimeInfoText.textContent = [
+        `Edition: ${data.edition || "Standard"}`,
+        `服务: ${data.serviceBaseUrl || baseUrl}`,
+        `StrictMode: ${data.strictMode ? "开启" : "关闭"}`,
+        `重复策略: ${data.duplicateTaskIdPolicy || "Reject"}`
+      ].join(" | ");
+      updateCurlPreview();
+    } catch {
+      refs.runtimeInfoText.textContent = "读取失败，请确认服务状态。";
+    }
+  }
+
+  async function loadRuntimeKeyStatus() {
+    refs.keyStatusText.textContent = "正在读取运行密钥状态...";
+    refs.keyStatusMeta.textContent = "-";
+    refs.keyStatusPath.textContent = "-";
+
+    try {
+      const baseUrl = normalizeBaseUrl(refs.baseUrl.value) || window.location.origin;
+      const response = await fetch(`${baseUrl}/api/runtime/key-status`, { method: "GET" });
+      const payload = await safeJson(response);
+
+      if (!response.ok || !payload || !payload.success || !payload.data) {
+        refs.keyStatusText.textContent = `读取失败（HTTP ${response.status}）`;
+        refs.keyStatusMeta.textContent = "请确认 Base URL 与服务状态。";
+        refs.keyStatusPath.textContent = "-";
+        return;
+      }
+
+      const data = payload.data;
+      state.strictMode = !!data.strictMode;
+      const sourceMap = {
+        environment: "环境变量",
+        file: "文件",
+        configuration: "配置文件",
+        none: "未找到"
+      };
+      const sourceText = sourceMap[data.keySource] || data.keySource || "未知";
+      refs.keyStatusText.textContent = data.hasValidApiKey
+        ? `已检测到有效 API Key（来源：${sourceText}，预览：${data.keyPreview || "N/A"}）`
+        : "未检测到有效 API Key，请检查配置。";
+      refs.keyStatusMeta.textContent = `StrictMode: ${data.strictMode ? "开启" : "关闭"} | 自动填充: ${data.canAutoFill ? "是" : "否"}`;
+      refs.keyStatusPath.textContent = `key 文件: ${data.keyFilePath || "-"} | 存在: ${data.keyFileExists ? "是" : "否"}`;
+
+      if (data.canAutoFill && data.apiKey && !refs.apiKey.value.trim()) {
+        refs.apiKey.value = data.apiKey;
+      }
+      updateCurlPreview();
+    } catch (error) {
+      refs.keyStatusText.textContent = "读取运行密钥状态失败。";
+      refs.keyStatusMeta.textContent = error && error.message ? error.message : String(error);
+      refs.keyStatusPath.textContent = "-";
+    }
+  }
+
+  async function onRunSelfCheck() {
+    renderResponse({
+      success: true,
+      message: "正在执行一键自检...",
+      data: {}
+    });
+    try {
+      const baseUrl = normalizeBaseUrl(refs.baseUrl.value) || window.location.origin;
+      const response = await fetch(`${baseUrl}/api/runtime/self-check`, {
+        method: "GET",
+        headers: buildHeaders(refs.apiKey.value)
+      });
+      const payload = await safeJson(response);
+      renderResponse(payload);
+
+      if (!response.ok || !payload || !payload.success || !payload.data) {
+        renderMessage(`一键自检失败（HTTP ${response.status}）。`, false);
+        return;
+      }
+
+      const data = payload.data;
+      if (data.recommended) {
+        if (data.recommended.type) refs.printType.value = data.recommended.type;
+        if (data.recommended.address) refs.address.value = data.recommended.address;
+        if (data.recommended.protocol) refs.protocol.value = data.recommended.protocol;
+        persistQuickConfig();
+        updateCurlPreview();
+      }
+
+      const authCheck = Array.isArray(data.checks) ? data.checks.find((item) => item.key === "auth") : null;
+      if (data.quickSmoke && data.quickSmoke.enabled) {
+        if ((authCheck && !authCheck.ok) || data.quickSmoke.canAutoRun === false) {
+          renderMessage("一键自检完成：鉴权未就绪，已跳过自动测试单。", false);
+          refs.advancedSettings.open = true;
+          return;
+        }
+        await runQuickSmokePrint(baseUrl, refs.apiKey.value.trim(), data.quickSmoke, payload);
+        return;
+      }
+
+      if (data.overallReady) {
+        renderMessage("一键自检通过。已自动填充推荐参数，可直接发送打印。", true);
+      } else {
+        renderMessage("一键自检完成：存在可修复项，请根据建议调整。", false);
+        refs.advancedSettings.open = true;
+      }
+    } catch (error) {
+      renderResponse({
+        success: false,
+        message: "一键自检异常",
+        data: {
+          error: String(error && error.message ? error.message : error)
+        }
+      });
+      renderMessage(`一键自检异常: ${error.message || error}`, false);
+    }
+  }
+
+  async function runQuickSmokePrint(baseUrl, apiKey, quickSmoke, selfCheckPayload) {
+    const smokeTaskId = generateTaskId();
+    const request = {
+      taskId: smokeTaskId,
+      address: quickSmoke.address || "/tmp/simple_text.zpl",
+      type: quickSmoke.type || "file",
+      protocol: quickSmoke.protocol || "ZPL",
+      content: quickSmoke.content || "^XA^FO40,40^A0N,30,30^FDSELF-CHECK^FS^XZ"
+    };
+    renderRequest(request);
+
+    const sendResponse = await fetch(`${baseUrl}/api/print/text`, {
+      method: "POST",
+      headers: buildHeaders(apiKey),
+      body: JSON.stringify(request)
+    });
+    const sendPayload = await safeJson(sendResponse);
+
+    const statusDelayMs = toInt(quickSmoke.statusDelayMs, 250);
+    if (statusDelayMs > 0) {
+      await delay(statusDelayMs);
+    }
+
+    const statusResponse = await fetch(`${baseUrl}/api/print/status/${encodeURIComponent(smokeTaskId)}`, {
+      method: "GET",
+      headers: buildHeaders(apiKey)
+    });
+    const statusPayload = await safeJson(statusResponse);
+
+    const merged = {
+      selfCheck: selfCheckPayload,
+      quickSmoke: {
+        request,
+        send: sendPayload,
+        status: statusPayload
+      }
+    };
+    renderResponse(merged);
+    refs.taskId.value = smokeTaskId;
+    updateCurlPreview();
+
+    if (!sendResponse.ok || !sendPayload || !sendPayload.success) {
+      const hint = buildActionHint(extractErrorCode(sendPayload), sendPayload && sendPayload.message ? sendPayload.message : "");
+      renderMessage(`自检测试单发送失败。${hint}`, false);
+      refs.advancedSettings.open = true;
+      return;
+    }
+
+    if (statusResponse.ok && statusPayload && statusPayload.success) {
+      renderMessage(`一键自检通过，已自动发送测试单并完成回查（taskId: ${smokeTaskId.slice(0, 8)}...）。`, true);
+      return;
+    }
+
+    renderMessage("测试单已发送，但状态回查失败，请手动点击“查询任务状态”。", false);
+    refs.advancedSettings.open = true;
+  }
+
+  async function onSendPrint() {
+    if (state.isSubmitting) {
+      renderMessage("请求发送中，请勿重复点击。", false);
+      return;
+    }
+
+    let submittedTaskId = "";
+    try {
+      const request = await buildRequestByMode(state.mode);
+      if (!request.ok) {
+        renderMessage(request.message, false);
+        return;
+      }
+
+      if (state.pendingTaskIds.has(request.body.taskId)) {
+        renderMessage("该 taskId 正在提交中，请稍后重试或重置 taskId。", false);
+        return;
+      }
+
+      const duplicateCheck = await checkTaskIdConflict(request.baseUrl, request.apiKey, request.body.taskId);
+      if (duplicateCheck.conflict) {
+        const nextTaskId = generateTaskId();
+        refs.taskId.value = nextTaskId;
+        updateCurlPreview();
+        renderMessage(`taskId 已存在，已自动重置为新值（${nextTaskId.slice(0, 8)}...），请重新发送。`, false);
+        return;
+      }
+
+      state.isSubmitting = true;
+      submittedTaskId = request.body.taskId;
+      state.pendingTaskIds.add(submittedTaskId);
+      refs.sendPrint.disabled = true;
+
+      const api = new window.AtomPrint(request.baseUrl, { apiKey: request.apiKey });
+      let result;
+      switch (state.mode) {
+        case "text":
+          result = await api.printRaw(request.body.address, request.body.content, request.body.type, request.body.protocol, { taskId: request.body.taskId });
+          break;
+        case "template":
+          result = await api.printTemplate(
+            request.body.address,
+            request.body.templateContent,
+            request.body.variables,
+            request.body.type,
+            request.body.protocol,
+            { taskId: request.body.taskId }
+          );
+          break;
+        case "image":
+          result = await api.printImage(
+            request.body.address,
+            request.body.base64Image,
+            request.body.x,
+            request.body.y,
+            request.body.type,
+            request.body.protocol,
+            { taskId: request.body.taskId }
+          );
+          break;
+        case "pdf":
+          result = await api.printPdf(
+            request.body.address,
+            request.body.base64Pdf,
+            request.body.dpi,
+            request.body.type,
+            request.body.protocol,
+            { taskId: request.body.taskId }
+          );
+          break;
+        default:
+          renderMessage("未知打印模式。", false);
+          return;
+      }
+
+      renderRequest(request.body);
+      renderResponse(result);
+      if (result && result.success) {
+        renderMessage("打印请求已发送。", true);
+        persistQuickConfig();
+      } else {
+        const hint = buildActionHint(extractErrorCode(result), result && result.message ? result.message : "");
+        renderMessage(`打印请求返回失败，请查看响应结果。${hint}`, false);
+      }
+      refs.taskId.value = request.body.taskId;
+
+      const errorCode = extractErrorCode(result);
+      if (errorCode === "TASK_ID_DUPLICATE" || (result && result.statusCode === 409)) {
+        const nextTaskId = generateTaskId();
+        refs.taskId.value = nextTaskId;
+        renderMessage("taskId 重复，服务端已拒绝。已自动生成新 taskId，请重新发送。", false);
+      } else if (result && result.success) {
+        refs.taskId.value = generateTaskId();
+      }
+
+      updateCurlPreview();
+    } catch (error) {
+      const text = String(error && error.message ? error.message : error);
+      if (text.toUpperCase().includes("TASK_ID_DUPLICATE")) {
+        refs.taskId.value = generateTaskId();
+        updateCurlPreview();
+        renderMessage("taskId 重复，已自动生成新 taskId，请重新发送。", false);
+        return;
+      }
+
+      renderResponse({
+        success: false,
+        message: "打印请求异常",
+        data: {
+          error: text
+        }
+      });
+      renderMessage(`打印请求异常: ${text}`, false);
+    } finally {
+      state.isSubmitting = false;
+      refs.sendPrint.disabled = false;
+      if (submittedTaskId) {
+        state.pendingTaskIds.delete(submittedTaskId);
+      }
+    }
+  }
+
+  async function checkTaskIdConflict(baseUrl, apiKey, taskId) {
+    if (!baseUrl || !taskId) {
+      return { conflict: false };
+    }
+
+    try {
+      const response = await fetch(`${baseUrl}/api/print/status/${encodeURIComponent(taskId)}`, {
+        method: "GET",
+        headers: buildHeaders(apiKey)
+      });
+
+      // 查询到已有记录，说明 taskId 已被占用。
+      if (response.status === 200) {
+        return { conflict: true };
+      }
+
+      // 404 表示不存在，可直接使用。
+      if (response.status === 404) {
+        return { conflict: false };
+      }
+
+      // 鉴权失败或其它异常状态不阻断发送，交由主请求返回更明确的错误信息。
+      return { conflict: false };
+    } catch {
+      return { conflict: false };
+    }
+  }
+
+  async function onQueryStatus() {
+    try {
+      const baseUrl = normalizeBaseUrl(refs.baseUrl.value);
+      const apiKey = refs.apiKey.value.trim();
+      const taskId = refs.taskId.value.trim();
+      if (!baseUrl || !taskId) {
+        renderMessage("查询状态需要 Base URL 和 taskId。", false);
+        return;
+      }
+
+      const response = await fetch(`${baseUrl}/api/print/status/${encodeURIComponent(taskId)}`, {
+        method: "GET",
+        headers: buildHeaders(apiKey)
+      });
+      const payload = await safeJson(response);
+      renderResponse(payload);
+      if (response.ok) {
+        renderMessage("任务状态查询成功。", true);
+      } else {
+        renderMessage(
+          `任务状态查询失败（HTTP ${response.status}）。${buildActionHint(extractErrorCode(payload), payload && payload.message ? payload.message : "")}`,
+          false
+        );
+      }
+    } catch (error) {
+      renderResponse({
+        success: false,
+        message: "查询状态异常",
+        data: {
+          error: String(error && error.message ? error.message : error)
+        }
+      });
+      renderMessage(`查询状态异常: ${error.message || error}`, false);
+    }
+  }
+
+  async function buildRequestByMode(mode) {
+    const baseUrl = normalizeBaseUrl(refs.baseUrl.value);
+    const apiKey = refs.apiKey.value.trim();
+    const body = {
+      taskId: (refs.taskId.value || "").trim() || generateTaskId(),
+      address: refs.address.value.trim(),
+      type: refs.printType.value,
+      protocol: refs.protocol.value
+    };
+
+    if (!baseUrl) {
+      return { ok: false, message: "请填写 API Base URL。" };
+    }
+    if (state.strictMode && !apiKey) {
+      return { ok: false, message: "请填写 API Key（StrictMode 默认开启）。" };
+    }
+    if (!body.address) {
+      return { ok: false, message: "请填写打印机地址 Address。" };
+    }
+
+    if (mode === "text") {
+      body.content = refs.textContent.value;
+      if (!body.content.trim()) {
+        return { ok: false, message: "文本打印内容不能为空。" };
+      }
+    }
+
+    if (mode === "template") {
+      body.templateContent = refs.templateContent.value;
+      if (!body.templateContent.trim()) {
+        return { ok: false, message: "模板内容不能为空。" };
+      }
+      const variableText = refs.templateVariables.value.trim() || "{}";
+      try {
+        const parsed = JSON.parse(variableText);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          return { ok: false, message: "变量 JSON 必须是对象结构。例: {\"Lot\":\"LOT-001\"}" };
+        }
+        body.variables = parsed;
+      } catch {
+        return { ok: false, message: "变量 JSON 格式错误。" };
+      }
+    }
+
+    if (mode === "image") {
+      const rawBase64 = (refs.imageBase64.value || "").trim();
+      body.base64Image = rawBase64 || (await fileToBase64(refs.imageFile.files && refs.imageFile.files[0]));
+      if (!body.base64Image) {
+        return { ok: false, message: "图片模式需要上传图片文件或提供 base64Image。" };
+      }
+      body.x = toInt(refs.imageX.value, 0);
+      body.y = toInt(refs.imageY.value, 0);
+    }
+
+    if (mode === "pdf") {
+      const rawBase64 = (refs.pdfBase64.value || "").trim();
+      body.base64Pdf = rawBase64 || (await fileToBase64(refs.pdfFile.files && refs.pdfFile.files[0]));
+      if (!body.base64Pdf) {
+        return { ok: false, message: "PDF 模式需要上传 PDF 文件或提供 base64Pdf。" };
+      }
+      body.dpi = toInt(refs.pdfDpi.value, 203);
+    }
+
+    return {
+      ok: true,
+      baseUrl,
+      apiKey,
+      body
+    };
+  }
+
+  function applyExampleForMode(mode) {
+    refs.address.value = getAddressPresetByType(refs.printType.value);
+    updateAddressPlaceholder();
+
+    if (mode === "text") {
+      refs.textContent.value = "^XA^FO40,40^A0N,36,36^FDSimpleAgent Demo Text^FS^XZ";
+      return;
+    }
+
+    if (mode === "template") {
+      refs.templateContent.value = "^XA^FO30,30^A0N,30,30^FDLOT: {{Lot}}^FS^FO30,80^A0N,28,28^FDPN: {{PartNo}}^FS^XZ";
+      refs.templateVariables.value = JSON.stringify(
+        {
+          Lot: "LOT-20260221-01",
+          PartNo: "P-AX100"
+        },
+        null,
+        2
+      );
+      return;
+    }
+
+    if (mode === "image") {
+      refs.imageX.value = "0";
+      refs.imageY.value = "0";
+      refs.imageBase64.value = "";
+      return;
+    }
+
+    if (mode === "pdf") {
+      refs.pdfDpi.value = "203";
+      refs.pdfBase64.value = "";
+    }
+  }
+
+  function updateCurlPreview() {
+    const baseUrl = normalizeBaseUrl(refs.baseUrl.value) || "http://127.0.0.1:5097";
+    const apiKey = refs.apiKey.value.trim() || "your_api_key";
+    const body = getBodyDraftForPreview();
+    const lines = [
+      `curl -X POST "${baseUrl}/api/print/${state.mode}" \\`,
+      `  -H "Content-Type: application/json" \\`
+    ];
+
+    if (state.strictMode || refs.apiKey.value.trim()) {
+      lines.push(`  -H "X-API-KEY: ${apiKey}" \\`);
+    } else {
+      lines.push(`  # StrictMode 已关闭，可省略 X-API-KEY \\`);
+    }
+
+    lines.push(`  -d '${JSON.stringify(body)}'`);
+    refs.curlPreview.textContent = lines.join("\n");
+  }
+
+  function getBodyDraftForPreview() {
+    const common = {
+      taskId: (refs.taskId.value || "").trim() || "<task_id>",
+      address: refs.address.value || "<printer_address>",
+      type: refs.printType.value || "tcp",
+      protocol: refs.protocol.value || "ZPL"
+    };
+
+    if (state.mode === "text") {
+      return Object.assign(common, {
+        content: refs.textContent.value || "^XA^FO40,40^FDHELLO^FS^XZ"
+      });
+    }
+
+    if (state.mode === "template") {
+      return Object.assign(common, {
+        templateContent: refs.templateContent.value || "^XA^FD{{Name}}^FS^XZ",
+        variables: safeParseObject(refs.templateVariables.value) || { Name: "Demo" }
+      });
+    }
+
+    if (state.mode === "image") {
+      return Object.assign(common, {
+        x: toInt(refs.imageX.value, 0),
+        y: toInt(refs.imageY.value, 0),
+        base64Image: refs.imageBase64.value ? refs.imageBase64.value.slice(0, 24) + "..." : "<base64_image>"
+      });
+    }
+
+    return Object.assign(common, {
+      dpi: toInt(refs.pdfDpi.value, 203),
+      base64Pdf: refs.pdfBase64.value ? refs.pdfBase64.value.slice(0, 24) + "..." : "<base64_pdf>"
+    });
+  }
+
+  function renderRequest(payload) {
+    refs.requestPreview.textContent = JSON.stringify(payload, null, 2);
+  }
+
+  function renderResponse(payload) {
+    refs.responsePreview.textContent = JSON.stringify(payload, null, 2);
+    updateResponseMeta(payload);
+  }
+
+  function onClearResponse() {
+    refs.responsePreview.textContent = "等待请求...";
+    refs.requestPreview.textContent = "{}";
+    if (refs.responseMeta) {
+      refs.responseMeta.textContent = "等待服务端响应时间戳...";
+      refs.responseMeta.classList.remove("warn");
+    }
+    state.lastResponseTimestampMs = null;
+    renderMessage("已清空响应结果。", true);
+  }
+
+  function updateResponseMeta(payload) {
+    if (!refs.responseMeta) {
+      return;
+    }
+
+    const timestamp = extractResponseTimestampUtc(payload);
+    if (!timestamp) {
+      refs.responseMeta.textContent = "服务端时间戳: 未提供（可能是本地拼装结果）。";
+      refs.responseMeta.classList.add("warn");
+      return;
+    }
+
+    const currentMs = Date.parse(timestamp);
+    if (!Number.isFinite(currentMs)) {
+      refs.responseMeta.textContent = "服务端时间戳格式异常。";
+      refs.responseMeta.classList.add("warn");
+      return;
+    }
+
+    const deltaText = state.lastResponseTimestampMs == null
+      ? "首个响应"
+      : `+${Math.max(0, currentMs - state.lastResponseTimestampMs)} ms`;
+
+    refs.responseMeta.textContent = `服务端时间戳: ${formatLocalTimeWithMs(currentMs)} | 与上次间隔: ${deltaText}`;
+    refs.responseMeta.classList.remove("warn");
+    state.lastResponseTimestampMs = currentMs;
+  }
+
+  function extractResponseTimestampUtc(payload) {
+    if (!payload || typeof payload !== "object") {
+      return "";
+    }
+
+    if (typeof payload.timestampUtc === "string" && payload.timestampUtc.trim()) {
+      return payload.timestampUtc.trim();
+    }
+
+    const stack = [payload];
+    let depth = 0;
+    while (stack.length && depth < 3) {
+      const size = stack.length;
+      for (let i = 0; i < size; i += 1) {
+        const current = stack.shift();
+        if (!current || typeof current !== "object") {
+          continue;
+        }
+
+        for (const key of Object.keys(current)) {
+          const value = current[key];
+          if (key === "timestampUtc" && typeof value === "string" && value.trim()) {
+            return value.trim();
+          }
+          if (value && typeof value === "object") {
+            stack.push(value);
+          }
+        }
+      }
+      depth += 1;
+    }
+
+    return "";
+  }
+
+  function formatLocalTimeWithMs(ms) {
+    const date = new Date(ms);
+    const pad = (value, size = 2) => String(value).padStart(size, "0");
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
+      `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.` +
+      `${pad(date.getMilliseconds(), 3)}`;
+  }
+
+  function renderMessage(message, success) {
+    refs.statusBar.textContent = `${message} (${new Date().toLocaleTimeString()})`;
+    refs.statusBar.classList.toggle("error", !success);
+  }
+
+  function buildHeaders(apiKey) {
+    const headers = {
+      "Content-Type": "application/json"
+    };
+    if (apiKey) {
+      headers["X-API-KEY"] = apiKey;
+    }
+    return headers;
+  }
+
+  async function safeJson(response) {
+    const text = await response.text();
+    if (!text) {
+      return {};
+    }
+    try {
+      return JSON.parse(text);
+    } catch {
+      return { success: response.ok, message: text };
+    }
+  }
+
+  function normalizeBaseUrl(value) {
+    const raw = (value || "").trim();
+    if (!raw) {
+      return "";
+    }
+    return raw.replace(/\/+$/, "");
+  }
+
+  function generateTaskId() {
+    if (window.crypto && typeof window.crypto.randomUUID === "function") {
+      return window.crypto.randomUUID();
+    }
+    return "task-" + Math.random().toString(16).slice(2) + "-" + Date.now();
+  }
+
+  function toInt(value, fallback) {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed)) {
+      return fallback;
+    }
+    return Math.trunc(parsed);
+  }
+
+  function safeParseObject(text) {
+    try {
+      const parsed = JSON.parse(text || "{}");
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return parsed;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  function extractErrorCode(result) {
+    if (!result || typeof result !== "object") {
+      return "";
+    }
+    if (result.errorCode) {
+      return String(result.errorCode);
+    }
+    if (result.data && typeof result.data === "object" && result.data.errorCode) {
+      return String(result.data.errorCode);
+    }
+    return "";
+  }
+
+  function buildActionHint(errorCode, message) {
+    const code = String(errorCode || "").toUpperCase();
+    if (code === "TASK_ID_DUPLICATE") {
+      return " 建议：点击“重置”生成新 taskId 后重试。";
+    }
+    if (code === "PRINTER_UNREACHABLE") {
+      return " 建议：检查打印机 IP/端口；或先切换 type=file 验证链路。";
+    }
+    if (code === "INVALID_BASE64_IMAGE" || code === "INVALID_BASE64_PDF") {
+      return " 建议：重新上传文件，避免手工复制损坏的 base64。";
+    }
+    if (code === "ADDRESS_REQUIRED") {
+      return " 建议：填写打印机地址，例如 127.0.0.1:9100 或 /tmp/simple_text.zpl。";
+    }
+    if (code === "TASK_NOT_FOUND") {
+      return " 建议：确认 taskId 是否正确，或先发送新的打印请求。";
+    }
+    if (code === "TASK_ID_REQUIRED") {
+      return " 建议：点击“重置”自动生成 taskId。";
+    }
+
+    const msg = String(message || "").toLowerCase();
+    if (msg.includes("unauthorized") || msg.includes("access denied")) {
+      return " 建议：检查 API Key 是否正确。";
+    }
+    if (msg.includes("timeout")) {
+      return " 建议：检查网络连通性，或稍后重试。";
+    }
+
+    return "";
+  }
+
+  async function onCopyCurl() {
+    const value = refs.curlPreview.textContent || "";
+    if (!value.trim()) {
+      renderMessage("当前没有可复制的 cURL。", false);
+      return;
+    }
+
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        await navigator.clipboard.writeText(value);
+      } else {
+        renderMessage("复制失败，请手工复制 cURL。", false);
+        return;
+      }
+      renderMessage("cURL 已复制到剪贴板。", true);
+    } catch {
+      renderMessage("复制失败，请手工复制 cURL。", false);
+    }
+  }
+
+  function updateAddressPlaceholder() {
+    const preset = getAddressPresetByType(refs.printType.value);
+    refs.address.placeholder = `示例: ${preset}`;
+  }
+
+  function syncAddressWithPrintType() {
+    const current = (refs.address.value || "").trim();
+    const previousPreset = getAddressPresetByType(state.lastPrintType);
+    const nextPreset = getAddressPresetByType(refs.printType.value);
+    if (!current || current === previousPreset) {
+      refs.address.value = nextPreset;
+    }
+    state.lastPrintType = refs.printType.value;
+  }
+
+  function getAddressPresetByType(type) {
+    const normalized = String(type || "").toLowerCase();
+    if (normalized === "file") {
+      return "/tmp/simple_text.zpl";
+    }
+    if (normalized === "usb") {
+      return "/dev/usb/lp0";
+    }
+    if (normalized === "serial" || normalized === "com") {
+      return "COM3:9600";
+    }
+    return "127.0.0.1:9100";
+  }
+
+  function loadQuickConfig() {
+    try {
+      const raw = localStorage.getItem(QUICK_CONFIG_STORAGE_KEY);
+      if (!raw) {
+        return {};
+      }
+
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object") {
+        return {};
+      }
+
+      return {
+        baseUrl: typeof parsed.baseUrl === "string" ? parsed.baseUrl : "",
+        printType: typeof parsed.printType === "string" ? parsed.printType : "",
+        protocol: typeof parsed.protocol === "string" ? parsed.protocol : "",
+        address: typeof parsed.address === "string" ? parsed.address : ""
+      };
+    } catch {
+      return {};
+    }
+  }
+
+  function persistQuickConfig() {
+    try {
+      const payload = {
+        baseUrl: normalizeBaseUrl(refs.baseUrl.value || ""),
+        printType: refs.printType.value || "tcp",
+        protocol: refs.protocol.value || "ZPL",
+        address: refs.address.value || ""
+      };
+      localStorage.setItem(QUICK_CONFIG_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // ignore
+    }
+  }
+
+  function delay(ms) {
+    return new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
+  }
+
+  function fileToBase64(file) {
+    if (!file) {
+      return Promise.resolve("");
+    }
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = String(reader.result || "");
+        const commaIndex = result.indexOf(",");
+        if (commaIndex >= 0) {
+          resolve(result.slice(commaIndex + 1));
+          return;
+        }
+        resolve(result);
+      };
+      reader.onerror = () => reject(new Error("文件读取失败"));
+      reader.readAsDataURL(file);
+    });
+  }
+})();
+
+});
+</script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="hero">
+        <div class="hero-badge">Standard Edition</div>
+        <h1>AtomPrint SimpleAgent 快速打印体验</h1>
+        <p>
+          配置 API 地址和密钥，3 分钟内完成文本、模板、图片、PDF 打印调用验证。
+        </p>
+      </header>
+      <div id="statusBar" class="status-bar">准备就绪，等待操作。</div>
+
+      <section class="panel panel-guide">
+        <h2>3 步上手</h2>
+        <div id="experienceSwitch" class="experience-switch">
+          <button
+            id="modeNewbie"
+            class="mode-pill active"
+            type="button"
+            data-ui-mode="newbie"
+          >
+            新手模式
+          </button>
+          <button
+            id="modeExpert"
+            class="mode-pill"
+            type="button"
+            data-ui-mode="expert"
+          >
+            专家模式
+          </button>
+        </div>
+        <div id="experienceHint" class="experience-hint">
+          新手模式：默认最少参数，优先保证首单成功。
+        </div>
+        <ol>
+          <li>启动 SimpleAgent，并确认页面可访问。</li>
+          <li>
+            填写 API 地址和 API Key（严格模式下可从
+            <code>simpleagent.apikey</code> 读取）。
+          </li>
+          <li>选择打印类型，填入打印机地址，点击“发送打印请求”。</li>
+        </ol>
+        <div class="inline-actions">
+          <a class="btn btn-subtle" href="/quick">打开极简体验页（/quick）</a>
+        </div>
+      </section>
+
+      <section class="layout-grid">
+        <div class="panel">
+          <h2>连接配置</h2>
+          <div class="field-grid">
+            <label>
+              API Base URL
+              <input
+                id="baseUrl"
+                type="text"
+                placeholder="http://127.0.0.1:5097"
+              />
+              <span class="hint-text"
+                >页面会记住你最近一次的地址/类型/协议配置，减少重复输入。</span
+              >
+            </label>
+            <label>
+              API Key
+              <div class="inline-field">
+                <input id="apiKey" type="text" placeholder="SimpleClient key" />
+                <button id="copyApiKey" class="btn btn-subtle" type="button">
+                  复制
+                </button>
+              </div>
+              <span class="hint-text"
+                >支持自动读取本机运行密钥并填充，仍可手工覆盖。</span
+              >
+            </label>
+            <div class="field-full key-status-card">
+              <div class="key-status-header">
+                <strong>运行密钥状态（只读）</strong>
+                <button
+                  id="refreshKeyStatus"
+                  class="btn btn-subtle"
+                  type="button"
+                >
+                  刷新
+                </button>
+              </div>
+              <div id="keyStatusText" class="key-status-text">正在检测...</div>
+              <div id="keyStatusMeta" class="key-status-meta">-</div>
+              <div id="keyStatusPath" class="key-status-path">-</div>
+            </div>
+            <div class="field-full runtime-info-card">
+              <strong>服务信息（只读）</strong>
+              <div id="runtimeInfoText" class="runtime-info-text">
+                正在读取...
+              </div>
+            </div>
+            <label class="field-full">
+              打印机地址 Address
+              <input
+                id="address"
+                type="text"
+                placeholder="示例: 127.0.0.1:9100 或 /tmp/simple_text.zpl"
+              />
+              <span class="hint-text">tcp: 127.0.0.1:9100 | file: /tmp/simple_text.zpl | usb: /dev/usb/lp0 | serial/com: COM3:9600</span>
+            </label>
+            <div class="field-full expert-only">
+              <details id="advancedSettings" class="advanced-settings">
+                <summary>高级参数（默认不用改）</summary>
+                <div class="advanced-settings-grid">
+                  <label>
+                    打印机类型 Type
+                    <select id="printType">
+                      <option value="tcp">tcp</option>
+                      <option value="file">file</option>
+                      <option value="usb">usb</option>
+                      <option value="serial">serial</option>
+                      <option value="com">com</option>
+                    </select>
+                    <span class="hint-text">底层支持：tcp / file / usb / serial / com（com 为 serial 别名）。</span>
+                  </label>
+                  <label>
+                    协议 Protocol
+                    <select id="protocol">
+                      <option value="ZPL">ZPL</option>
+                      <option value="TSPL">TSPL</option>
+                      <option value="ESC/POS">ESC/POS</option>
+                    </select>
+                  </label>
+                  <label>
+                    taskId
+                    <div class="inline-field">
+                      <input id="taskId" type="text" />
+                      <button
+                        id="regenTaskId"
+                        class="btn btn-subtle"
+                        type="button"
+                      >
+                        重置
+                      </button>
+                    </div>
+                    <span class="hint-text"
+                      >每次发送建议使用新 taskId。若重复，服务端会返回
+                      TASK_ID_DUPLICATE，页面会自动生成新 taskId。</span
+                    >
+                  </label>
+                </div>
+              </details>
+            </div>
+          </div>
+          <div class="inline-actions">
+            <button id="runSelfCheck" class="btn btn-primary" type="button">
+              一键自检
+            </button>
+            <button
+              id="checkCapabilities"
+              class="btn btn-outline expert-only"
+              type="button"
+            >
+              检测 capabilities
+            </button>
+            <button id="fillExample" class="btn btn-outline" type="button">
+              填充样例（快速测试）
+            </button>
+            <button id="clearResponse" class="btn btn-subtle" type="button">
+              清空响应
+            </button>
+          </div>
+          <div class="hint-text">“填充样例”用于自动填入一套可直接发送的测试参数，帮助首次快速验证链路。</div>
+        </div>
+
+        <div class="panel">
+          <h2>打印请求</h2>
+          <div class="mode-switch" id="modeSwitch">
+            <button type="button" class="mode-btn active" data-mode="text">
+              文本
+            </button>
+            <button
+              type="button"
+              class="mode-btn expert-only"
+              data-mode="template"
+            >
+              模板
+            </button>
+            <button
+              type="button"
+              class="mode-btn expert-only"
+              data-mode="image"
+            >
+              图片
+            </button>
+            <button type="button" class="mode-btn expert-only" data-mode="pdf">
+              PDF
+            </button>
+          </div>
+
+          <div class="mode-panel active" data-panel="text">
+            <label>
+              文本内容
+              <textarea
+                id="textContent"
+                rows="7"
+                placeholder="^XA^FO40,40^A0N,36,36^FDSimpleAgent Demo^FS^XZ"
+              ></textarea>
+            </label>
+          </div>
+
+          <div class="mode-panel expert-only" data-panel="template">
+            <label>
+              模板内容
+              <textarea
+                id="templateContent"
+                rows="5"
+                placeholder="^XA^FO30,30^A0N,30,30^FDLOT: {{Lot}}^FS^XZ"
+              ></textarea>
+            </label>
+            <label>
+              变量 JSON
+              <textarea
+                id="templateVariables"
+                rows="4"
+                placeholder='{"Lot":"LOT-2026-001"}'
+              ></textarea>
+            </label>
+          </div>
+
+          <div class="mode-panel expert-only" data-panel="image">
+            <label>
+              上传图片文件
+              <input id="imageFile" type="file" accept="image/*" />
+            </label>
+            <div class="field-grid">
+              <label>
+                X
+                <input id="imageX" type="number" value="0" />
+              </label>
+              <label>
+                Y
+                <input id="imageY" type="number" value="0" />
+              </label>
+            </div>
+            <label>
+              或直接粘贴 base64Image
+              <textarea
+                id="imageBase64"
+                rows="4"
+                placeholder="可选：base64 图片字符串"
+              ></textarea>
+            </label>
+          </div>
+
+          <div class="mode-panel expert-only" data-panel="pdf">
+            <label>
+              上传 PDF 文件
+              <input id="pdfFile" type="file" accept="application/pdf" />
+            </label>
+            <label>
+              DPI
+              <input
+                id="pdfDpi"
+                type="number"
+                value="203"
+                min="203"
+                max="600"
+                step="1"
+              />
+            </label>
+            <label>
+              或直接粘贴 base64Pdf
+              <textarea
+                id="pdfBase64"
+                rows="4"
+                placeholder="可选：base64 PDF 字符串"
+              ></textarea>
+            </label>
+          </div>
+
+          <div class="inline-actions">
+            <button id="sendPrint" class="btn btn-primary" type="button">
+              发送打印请求
+            </button>
+            <button
+              id="queryStatus"
+              class="btn btn-outline expert-only"
+              type="button"
+            >
+              查询任务状态
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section class="layout-grid">
+        <div class="panel expert-only">
+          <h2>请求预览</h2>
+          <pre id="requestPreview" class="code-block">{}</pre>
+        </div>
+        <div class="panel">
+          <div class="key-status-header">
+            <h2>响应结果</h2>
+            <button id="clearResponseTop" class="btn btn-subtle" type="button">清空</button>
+          </div>
+          <div id="responseMeta" class="response-meta">等待服务端响应时间戳...</div>
+          <pre id="responsePreview" class="code-block">等待请求...</pre>
+        </div>
+      </section>
+
+      <section class="panel expert-only">
+        <div class="key-status-header">
+          <h2>快速调试命令（cURL）</h2>
+          <button id="copyCurl" class="btn btn-subtle" type="button">复制 cURL</button>
+        </div>
+        <pre id="curlPreview" class="code-block"></pre>
+      </section>
+    </div>
+  </body>
+</html>

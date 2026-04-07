@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AtomPrint SDK Demo v2</title>
+    <script src="atomprint-sdk.js"></script>
+    <style>
+        :root {
+            --bg: #f3f6f4;
+            --card: #ffffff;
+            --text: #0f172a;
+            --muted: #475569;
+            --line: #d6dde5;
+            --primary: #0f766e;
+            --primary-strong: #115e59;
+            --danger: #b91c1c;
+            --ok: #166534;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            margin: 0;
+            background: radial-gradient(circle at top right, #dff3ea 0%, var(--bg) 40%);
+            color: var(--text);
+            font-family: "IBM Plex Sans", "Noto Sans SC", "PingFang SC", sans-serif;
+            padding: 20px;
+        }
+
+        .wrap {
+            max-width: 1100px;
+            margin: 0 auto;
+        }
+
+        .title {
+            margin: 0;
+            font-size: 30px;
+            letter-spacing: 0.4px;
+        }
+
+        .subtitle {
+            color: var(--muted);
+            margin: 8px 0 18px;
+            line-height: 1.5;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+            gap: 16px;
+        }
+
+        .card {
+            background: var(--card);
+            border: 1px solid var(--line);
+            border-radius: 14px;
+            padding: 16px;
+            box-shadow: 0 6px 20px rgba(15, 23, 42, 0.05);
+        }
+
+        .card h3 {
+            margin: 0 0 10px;
+            font-size: 18px;
+        }
+
+        .tips {
+            margin: 0 0 12px;
+            color: var(--muted);
+            font-size: 13px;
+            line-height: 1.5;
+        }
+
+        .row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-bottom: 10px;
+        }
+
+        .row.one { grid-template-columns: 1fr; }
+
+        label {
+            display: block;
+            font-size: 13px;
+            color: var(--muted);
+            margin-bottom: 4px;
+        }
+
+        input, select, textarea {
+            width: 100%;
+            padding: 9px 10px;
+            border: 1px solid var(--line);
+            border-radius: 9px;
+            background: #fff;
+            font-size: 14px;
+            color: var(--text);
+        }
+
+        textarea {
+            min-height: 80px;
+            resize: vertical;
+            font-family: "IBM Plex Mono", "SF Mono", monospace;
+        }
+
+        button {
+            border: 0;
+            border-radius: 9px;
+            padding: 10px 12px;
+            font-weight: 600;
+            background: var(--primary);
+            color: #fff;
+            cursor: pointer;
+        }
+
+        button:hover { background: var(--primary-strong); }
+
+        .btn-row {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .btn-alt {
+            background: #334155;
+        }
+
+        .output {
+            margin-top: 14px;
+            padding: 12px;
+            border: 1px dashed #b9c6d3;
+            border-radius: 10px;
+            background: #f8fafc;
+            font-size: 12px;
+            max-height: 220px;
+            overflow: auto;
+            white-space: pre-wrap;
+        }
+
+        .log-ok { color: var(--ok); }
+        .log-err { color: var(--danger); }
+
+        #previewImage {
+            margin-top: 10px;
+            max-width: 100%;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            background: #fff;
+        }
+    </style>
+</head>
+<body>
+<div class="wrap">
+    <h1 class="title">AtomPrint SDK Demo v2</h1>
+    <p class="subtitle">
+        面向工业 API 场景：支持 <b>API Key 严格鉴权</b>、<b>多打印机并发</b>、<b>多条码预览</b>、<b>布局打印</b>。<br />
+        推荐先启动：`Tools/PrinterSimulator`（9100/9101）+ `WebAgent`（StrictMode=true）。
+    </p>
+
+    <div class="grid">
+        <section class="card">
+            <h3>1) 连接与认证</h3>
+            <p class="tips">优先使用 API Key。Bearer 仅用于登录态 UI。</p>
+            <div class="row one">
+                <div>
+                    <label>WebAgent 地址</label>
+                    <input id="baseUrl" value="http://127.0.0.1:5099" />
+                </div>
+            </div>
+            <div class="row">
+                <div>
+                    <label>API Key</label>
+                    <input id="apiKey" value="mes_key_2026" />
+                </div>
+                <div>
+                    <label>Bearer Token (可选)</label>
+                    <input id="bearer" placeholder="eyJ..." />
+                </div>
+            </div>
+            <div class="row">
+                <div>
+                    <label>超时(ms)</label>
+                    <input id="timeoutMs" type="number" value="12000" />
+                </div>
+                <div>
+                    <label>默认分发模式</label>
+                    <select id="dispatchMode">
+                        <option value="queued" selected>queued（推荐）</option>
+                        <option value="inline">inline</option>
+                    </select>
+                </div>
+            </div>
+            <div class="row">
+                <div>
+                    <label>默认优先级(-100~100)</label>
+                    <input id="priority" type="number" value="0" min="-100" max="100" />
+                </div>
+                <div>
+                    <label>分组键(可选)</label>
+                    <input id="partitionKey" placeholder="line-a|zpl|9100" />
+                </div>
+            </div>
+            <div class="btn-row">
+                <button onclick="checkAuth()">检查 /api/auth/me</button>
+                <label style="margin:0; display:flex; align-items:center; gap:6px;">
+                    <input id="waitJob" type="checkbox" style="width:auto;" />
+                    发送后等待任务完成
+                </label>
+            </div>
+        </section>
+
+        <section class="card">
+            <h3>2) 单机快速打印</h3>
+            <div class="row">
+                <div>
+                    <label>地址</label>
+                    <input id="singleAddress" value="127.0.0.1:9100" />
+                </div>
+                <div>
+                    <label>协议</label>
+                    <select id="singleProtocol">
+                        <option>ZPL</option>
+                        <option>TSPL</option>
+                        <option>CPCL</option>
+                        <option>ESCPOS</option>
+                    </select>
+                </div>
+            </div>
+            <div class="row">
+                <div>
+                    <label>连接类型</label>
+                    <select id="singleType">
+                        <option>tcp</option>
+                        <option>file</option>
+                        <option>serial</option>
+                        <option>usb</option>
+                    </select>
+                </div>
+                <div>
+                    <label>状态查询</label>
+                    <button class="btn-alt" onclick="checkSingleStatus()">查询状态</button>
+                </div>
+            </div>
+            <div class="row one">
+                <div>
+                    <label>打印内容 (raw)</label>
+                    <textarea id="singleContent">^XA^FO50,50^A0N,35,35^FDAtomPrint SDK Demo^FS^XZ</textarea>
+                </div>
+            </div>
+            <div class="btn-row">
+                <button onclick="printSingleRaw()">发送 Raw 打印</button>
+                <button class="btn-alt" onclick="printSingleTemplate()">发送模板打印</button>
+            </div>
+        </section>
+
+        <section class="card">
+            <h3>3) 双机并发回归</h3>
+            <p class="tips">默认模拟产线双设备：`9100(ZPL)` + `9101(TSPL)`。</p>
+            <div class="row">
+                <div>
+                    <label>设备 A</label>
+                    <input id="batchAddrA" value="127.0.0.1:9100" />
+                </div>
+                <div>
+                    <label>协议 A</label>
+                    <select id="batchProtoA"><option>ZPL</option><option>TSPL</option></select>
+                </div>
+            </div>
+            <div class="row">
+                <div>
+                    <label>设备 B</label>
+                    <input id="batchAddrB" value="127.0.0.1:9101" />
+                </div>
+                <div>
+                    <label>协议 B</label>
+                    <select id="batchProtoB"><option>TSPL</option><option>ZPL</option></select>
+                </div>
+            </div>
+            <div class="row">
+                <div>
+                    <label>总请求数</label>
+                    <input id="batchTotal" type="number" value="40" />
+                </div>
+                <div>
+                    <label>并发数</label>
+                    <input id="batchConcurrency" type="number" value="8" />
+                </div>
+            </div>
+            <div class="btn-row">
+                <button onclick="runBatch()">执行并发测试</button>
+                <button class="btn-alt" onclick="loadPool()">读取连接池统计</button>
+            </div>
+        </section>
+
+        <section class="card">
+            <h3>4) 条码预览 + 布局打印</h3>
+            <div class="row">
+                <div>
+                    <label>BarcodeType</label>
+                    <select id="barcodeType">
+                        <option>CODE_128</option>
+                        <option>EAN_13</option>
+                        <option>QR_CODE</option>
+                        <option>DATA_MATRIX</option>
+                        <option>PDF_417</option>
+                    </select>
+                </div>
+                <div>
+                    <label>内容</label>
+                    <input id="barcodeContent" value="6901234567892" />
+                </div>
+            </div>
+            <div class="row">
+                <div>
+                    <label>布局打印地址</label>
+                    <input id="layoutAddress" value="127.0.0.1:9100" />
+                </div>
+                <div>
+                    <label>布局连接类型</label>
+                    <select id="layoutType"><option>tcp</option><option>file</option></select>
+                </div>
+            </div>
+            <div class="btn-row">
+                <button onclick="previewBarcode()">生成预览</button>
+                <button class="btn-alt" onclick="printLayout()">发送布局打印</button>
+            </div>
+            <img id="previewImage" alt="preview" />
+        </section>
+    </div>
+
+    <div id="output" class="output">[Ready] SDK demo loaded.</div>
+</div>
+
+<script>
+    function log(msg, isError = false) {
+        const out = document.getElementById('output');
+        const line = `[${new Date().toLocaleTimeString()}] ${msg}`;
+        out.innerText += `\n${line}`;
+        if (isError) {
+            out.classList.remove('log-ok');
+            out.classList.add('log-err');
+        }
+        out.scrollTop = out.scrollHeight;
+    }
+
+    function getSdk() {
+        const sdk = new AtomPrint(document.getElementById('baseUrl').value.trim(), {
+            apiKey: document.getElementById('apiKey').value.trim(),
+            bearerToken: document.getElementById('bearer').value.trim(),
+            timeoutMs: parseInt(document.getElementById('timeoutMs').value || '12000', 10),
+            dispatchMode: document.getElementById('dispatchMode').value
+        });
+        return sdk;
+    }
+
+    function extractTaskId(resp) {
+        if (!resp || !resp.data) return '';
+        return resp.data.taskId || resp.data.TaskId || '';
+    }
+
+    function getDispatchMeta() {
+        return {
+            priority: parseInt(document.getElementById('priority').value || '0', 10) || 0,
+            partitionKey: document.getElementById('partitionKey').value.trim()
+        };
+    }
+
+    async function maybeWaitJob(sdk, resp, label) {
+        const waitEnabled = document.getElementById('waitJob').checked;
+        if (!waitEnabled || !resp || !resp.success) return;
+
+        const taskId = extractTaskId(resp);
+        if (!taskId) return;
+
+        const waited = await sdk.waitPrintJob(taskId, { timeoutMs: 30000, intervalMs: 500 });
+        log(`${label} wait => ${JSON.stringify(waited)}`, !waited.success);
+    }
+
+    function createBarcodeLayout() {
+        const type = document.getElementById('barcodeType').value;
+        const content = document.getElementById('barcodeContent').value;
+        return {
+            width: 60,
+            height: 35,
+            unit: 'mm',
+            dpi: 203,
+            elements: [
+                { type: 'barcode', barcodeType: type, x: 4, y: 4, width: 52, height: 18, content },
+                { type: 'text', x: 4, y: 24, width: 52, height: 8, content: `${type}: ${content}`, fontSize: 10 }
+            ]
+        };
+    }
+
+    async function checkAuth() {
+        const sdk = getSdk();
+        const resp = await sdk.authMe();
+        log(`auth/me => ${JSON.stringify(resp)}`, !resp.success);
+    }
+
+    async function checkSingleStatus() {
+        const sdk = getSdk();
+        const address = document.getElementById('singleAddress').value.trim();
+        const type = document.getElementById('singleType').value;
+        const protocol = document.getElementById('singleProtocol').value;
+        const resp = await sdk.getStatus(address, type, protocol);
+        log(`status(${address},${type},${protocol}) => ${JSON.stringify(resp)}`, !resp.success);
+    }
+
+    async function printSingleRaw() {
+        const sdk = getSdk();
+        const address = document.getElementById('singleAddress').value.trim();
+        const type = document.getElementById('singleType').value;
+        const protocol = document.getElementById('singleProtocol').value;
+        const content = document.getElementById('singleContent').value;
+        const resp = await sdk.printRaw(address, content, type, protocol, getDispatchMeta());
+        log(`printRaw => ${JSON.stringify(resp)}`, !resp.success);
+        await maybeWaitJob(sdk, resp, 'printRaw');
+    }
+
+    async function printSingleTemplate() {
+        const sdk = getSdk();
+        const address = document.getElementById('singleAddress').value.trim();
+        const type = document.getElementById('singleType').value;
+        const protocol = document.getElementById('singleProtocol').value;
+        const templateContent = '^XA^FO50,50^A0N,30,30^FD{{line1}}^FS^FO50,100^A0N,28,28^FD{{line2}}^FS^XZ';
+        const variables = {
+            line1: 'Template Mode OK',
+            line2: new Date().toISOString()
+        };
+        const resp = await sdk.printTemplate(address, templateContent, variables, type, protocol, getDispatchMeta());
+        log(`printTemplate => ${JSON.stringify(resp)}`, !resp.success);
+        await maybeWaitJob(sdk, resp, 'printTemplate');
+    }
+
+    async function runBatch() {
+        const sdk = getSdk();
+        const addrA = document.getElementById('batchAddrA').value.trim();
+        const addrB = document.getElementById('batchAddrB').value.trim();
+        const protoA = document.getElementById('batchProtoA').value;
+        const protoB = document.getElementById('batchProtoB').value;
+        const total = Math.max(1, parseInt(document.getElementById('batchTotal').value || '40', 10));
+        const concurrency = Math.max(1, parseInt(document.getElementById('batchConcurrency').value || '8', 10));
+
+        log(`batch start: total=${total}, concurrency=${concurrency}`);
+
+        let next = 0;
+        let ok = 0;
+        let fail = 0;
+
+        async function worker() {
+            while (next < total) {
+                const index = next++;
+                const isA = index % 2 === 0;
+                const addr = isA ? addrA : addrB;
+                const proto = isA ? protoA : protoB;
+
+                const content = proto === 'TSPL'
+                    ? `SIZE 60 mm,40 mm\r\nGAP 2 mm,0 mm\r\nCLS\r\nTEXT 20,20,"3",0,1,1,"BATCH_${index}"\r\nPRINT 1,1\r\n`
+                    : `^XA^FO50,50^A0N,30,30^FDBATCH_${index}^FS^XZ`;
+
+                const resp = await sdk.printRaw(addr, content, 'tcp', proto, getDispatchMeta());
+                if (resp && resp.success) ok++;
+                else fail++;
+            }
+        }
+
+        const jobs = [];
+        for (let i = 0; i < concurrency; i++) jobs.push(worker());
+        await Promise.all(jobs);
+
+        log(`batch done: ok=${ok}, fail=${fail}`, fail > 0);
+    }
+
+    async function loadPool() {
+        const sdk = getSdk();
+        const resp = await sdk.getPool();
+        log(`monitoring/pool => ${JSON.stringify(resp)}`, !resp.success);
+    }
+
+    async function previewBarcode() {
+        const sdk = getSdk();
+        const layout = createBarcodeLayout();
+        const resp = await sdk.previewLayout(layout);
+        if (!resp.success) {
+            log(`layout/preview failed => ${JSON.stringify(resp)}`, true);
+            return;
+        }
+
+        const img = document.getElementById('previewImage');
+        const oldSrc = img.getAttribute('data-object-url');
+        if (oldSrc) URL.revokeObjectURL(oldSrc);
+
+        const objectUrl = URL.createObjectURL(resp.data);
+        img.src = objectUrl;
+        img.setAttribute('data-object-url', objectUrl);
+        log('layout/preview => success');
+    }
+
+    async function printLayout() {
+        const sdk = getSdk();
+        const layout = createBarcodeLayout();
+        const address = document.getElementById('layoutAddress').value.trim();
+        const type = document.getElementById('layoutType').value;
+        const resp = await sdk.printLayout(address, layout, {
+            type,
+            protocol: 'ZPL',
+            dpi: 203
+        });
+        log(`layout/print => ${JSON.stringify(resp)}`, !resp.success);
+    }
+</script>
+</body>
+</html>

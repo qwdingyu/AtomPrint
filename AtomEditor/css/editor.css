@@ -1,0 +1,369 @@
+:root {
+    --editor-bg: #1e1e1e;
+    --panel-bg: #252526;
+    --border-color: #3e3e42;
+    --accent-color: #007acc;
+    --text-primary: #cccccc;
+    --canvas-bg: #333333;
+}
+
+body {
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: var(--editor-bg);
+    color: var(--text-primary);
+    font-family: 'Segoe UI', sans-serif;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+}
+
+#editor-layout {
+    flex: 1;
+    display: flex;
+    overflow: hidden;
+}
+
+/* Layout */
+#sidebar {
+    width: 60px;
+    background-color: var(--panel-bg);
+    border-right: 1px solid var(--border-color);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding-top: 10px;
+}
+
+#main-content {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    background-color: var(--canvas-bg);
+    position: relative;
+    overflow: hidden;
+}
+
+#toolbar {
+    height: 54px;
+    background-color: var(--panel-bg);
+    border-bottom: 1px solid var(--border-color);
+    display: flex;
+    align-items: center;
+    padding: 0 12px;
+    gap: 15px;
+    user-select: none;
+}
+
+.toolbar-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 4px;
+    height: 100%;
+}
+
+#canvas-container {
+    flex: 1;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    background-color: #1a1a1a;
+    background-image: 
+        radial-gradient(circle, #252526 1px, transparent 1px);
+    background-size: 20px 20px;
+    overflow: auto;
+    padding: 60px;
+}
+
+#properties-panel {
+    width: 250px;
+    background-color: var(--panel-bg);
+    border-left: 1px solid var(--border-color);
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    position: relative;
+    overflow: hidden;
+}
+
+#properties-panel.collapsed {
+    width: 0;
+    border-left: none;
+}
+
+.panel-header {
+    height: 32px;
+    background: #333;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 10px;
+    border-bottom: 1px solid var(--border-color);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: #aaa;
+}
+
+.panel-toggle-btn {
+    cursor: pointer;
+    opacity: 0.6;
+    transition: opacity 0.2s;
+}
+.panel-toggle-btn:hover { opacity: 1; }
+
+#prop-content {
+    flex: 1;
+    overflow-y: auto;
+    padding: 15px;
+}
+
+/* Canvas Wrapper to add shadow/border around the actual paper */
+.canvas-paper {
+    box-shadow: 0 0 20px rgba(0,0,0,0.5);
+}
+
+/* Tool Buttons */
+.tool-btn {
+    width: 36px;
+    height: 36px;
+    border: none;
+    background: transparent;
+    color: #888;
+    cursor: pointer;
+    border-radius: 6px;
+    margin-bottom: 8px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.tool-btn:hover {
+    background-color: #333;
+    color: #eee;
+}
+
+.tool-btn.active {
+    background-color: #007acc;
+    color: white;
+    box-shadow: 0 4px 12px rgba(0, 122, 204, 0.3);
+}
+
+/* Property Inputs */
+.prop-group {
+    margin-bottom: 15px;
+}
+
+.prop-label {
+    display: block;
+    font-size: 12px;
+    margin-bottom: 5px;
+    color: #888;
+}
+
+.prop-input {
+    width: 100%;
+    background-color: #3c3c3c;
+    border: 1px solid #3c3c3c;
+    color: white;
+    padding: 5px;
+    border-radius: 2px;
+}
+.prop-input:focus {
+    border-color: var(--accent-color);
+    outline: none;
+}
+
+.action-btn {
+    background-color: var(--accent-color);
+    color: white;
+    border: none;
+    padding: 6px 12px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    transition: all 0.2s;
+    font-weight: 500;
+}
+
+.action-btn.secondary {
+    background-color: #333;
+    border: 1px solid #444;
+    color: #bbb;
+}
+
+.action-btn:hover {
+    filter: brightness(1.2);
+    transform: translateY(-1px);
+}
+
+.action-btn.secondary:hover {
+    background-color: #3e3e42;
+    color: #eee;
+    border-color: #555;
+}
+
+.action-btn.icon-only {
+    padding: 6px;
+    min-width: 32px;
+    justify-content: center;
+}
+
+/* Context Menu */
+.ctx-menu {
+    position: absolute;
+    z-index: 5000;
+    background: #252526;
+    border: 1px solid #454545;
+    box-shadow: 2px 2px 5px rgba(0,0,0,0.5);
+    border-radius: 3px;
+    padding: 5px 0;
+    min-width: 150px;
+}
+
+.ctx-menu ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.ctx-menu li {
+    padding: 8px 15px;
+    font-size: 13px;
+    color: #cccccc;
+    cursor: pointer;
+    transition: background 0.1s;
+    user-select: none;
+}
+
+.ctx-menu li:hover {
+    background-color: #007acc;
+    color: white;
+}
+
+.ctx-menu li.separator {
+    height: 1px;
+    background-color: #454545;
+    margin: 4px 0;
+    padding: 0;
+}
+
+.ctx-menu li.danger:hover {
+    background-color: #d83b01;
+}
+
+/* Canvas Boundaries Overrides */
+#canvas-container {
+    background-color: #1e1e1e !important;
+    background-image: none !important; 
+    overflow: auto;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    padding: 40px; 
+}
+
+/* Fabric Wrapper Shadow */
+.canvas-container { 
+    box-shadow: 0 0 10px rgba(0,0,0,0.5);
+    background-color: white; 
+}
+.action-btn.secondary {
+    background-color: transparent;
+    border: 1px solid #555;
+    color: #ccc;
+}
+.action-btn.secondary:hover {
+    background-color: #333;
+}
+.toolbar-divider {
+    width: 1px;
+    height: 24px;
+    background-color: #444;
+}
+
+/* Alignment Tools */
+.align-group {
+    display: flex;
+    align-items: center;
+    background: #333;
+    padding: 2px 5px;
+    border-radius: 4px;
+}
+.align-btn {
+    background: transparent;
+    border: none;
+    color: #aaa;
+    padding: 4px;
+    cursor: pointer;
+    border-radius: 2px;
+    display: flex; align-items: center;
+}
+.align-btn:hover {
+    background: #444;
+    color: #fff;
+}
+.v-divider {
+    width: 1px;
+    height: 16px;
+    background: #555;
+    margin: 0 5px;
+}
+
+.action-btn.icon-only {
+    padding: 6px;
+    width: 32px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-right: 5px;
+}
+.action-btn.primary {
+    background: #007acc;
+    font-weight: 600;
+}
+
+/* Zoom Container */
+.zoom-controls {
+    display: flex;
+    align-items: center;
+    background: #333;
+    border-radius: 4px;
+    overflow: hidden;
+    height: 28px;
+}
+.zoom-controls button {
+    background: transparent;
+    border: none;
+    color: #ccc;
+    width: 24px;
+    height: 100%;
+    cursor: pointer;
+    font-size: 16px;
+    transition: background 0.2s;
+}
+.zoom-controls button:hover { background: #444; color: white; }
+.zoom-controls span {
+    font-size: 11px;
+    font-family: monospace;
+    padding: 0 8px;
+    color: #007acc;
+    min-width: 40px;
+    text-align: center;
+}
+
+.action-btn.active-mode {
+    background-color: #007acc !important;
+    border-color: #007acc !important;
+    color: white !important;
+    box-shadow: 0 0 8px rgba(0,122,204,0.4);
+}

@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AtomPrint Quick | 极简文本打印</title>
+    <link rel="stylesheet" href="/quick-demo.css" />
+    <script src="/atomprint-sdk.js"></script>
+    <script src="/quick-demo.js" defer></script>
+  </head>
+  <body>
+    <main class="shell">
+      <header class="hero">
+        <div class="badge">Standard Quick</div>
+        <h1>AtomPrint 极简文本打印</h1>
+        <p>用于首次体验：配置最少参数，快速完成“自检 -> 发送 -> 回查”。</p>
+        <div class="hero-actions">
+          <a href="/" class="btn btn-ghost">返回完整页</a>
+        </div>
+      </header>
+
+      <section class="card">
+        <div id="statusBar" class="status">准备就绪</div>
+        <div class="form-grid">
+          <label>
+            API Base URL
+            <input id="baseUrl" type="text" placeholder="http://127.0.0.1:5097" />
+          </label>
+          <label>
+            API Key
+            <div class="inline">
+              <input id="apiKey" type="text" placeholder="StrictMode 开启时必填" />
+              <button id="refreshKey" class="btn btn-soft" type="button">读取 Key</button>
+            </div>
+          </label>
+          <label>
+            Type
+            <select id="printType">
+              <option value="tcp">tcp</option>
+              <option value="file">file</option>
+              <option value="usb">usb</option>
+              <option value="serial">serial</option>
+              <option value="com">com</option>
+            </select>
+          </label>
+          <label>
+            Address
+            <input id="address" type="text" placeholder="127.0.0.1:9100" />
+          </label>
+          <label class="full">
+            taskId
+            <div class="inline">
+              <input id="taskId" type="text" />
+              <button id="regenTaskId" class="btn btn-soft" type="button">重置</button>
+            </div>
+          </label>
+          <label class="full">
+            文本内容
+            <textarea id="content" rows="6">^XA^FO40,40^A0N,34,34^FDQuick Demo^FS^XZ</textarea>
+          </label>
+          <label class="full option-label">
+            <input id="autoQueryAfterSend" type="checkbox" checked />
+            发送成功后自动回查状态（默认开启）
+          </label>
+        </div>
+
+        <div class="actions">
+          <button id="selfCheck" class="btn btn-primary" type="button">一键自检</button>
+          <button id="sendText" class="btn btn-primary" type="button">发送文本打印</button>
+          <button id="queryStatus" class="btn btn-ghost" type="button" disabled title="请先发送打印文本">查询状态</button>
+          <button id="clearResponse" class="btn btn-soft" type="button">清空响应</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="head-row">
+          <h2>响应结果</h2>
+          <button id="copyResponse" class="btn btn-soft" type="button">复制</button>
+        </div>
+        <div id="responseMeta" class="response-meta">等待服务端响应时间戳...</div>
+        <pre id="response" class="code">等待请求...</pre>
+      </section>
+    </main>
+  </body>
+</html>

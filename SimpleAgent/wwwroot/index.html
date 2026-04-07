@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AtomPrint SimpleAgent | 快速打印体验</title>
+    <link rel="stylesheet" href="/simple-demo.css" />
+    <script src="/atomprint-sdk.js"></script>
+    <script src="/simple-demo.js" defer></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="hero">
+        <div class="hero-badge">Standard Edition</div>
+        <h1>AtomPrint SimpleAgent 快速打印体验</h1>
+        <p>
+          配置 API 地址和密钥，3 分钟内完成文本、模板、图片、PDF 打印调用验证。
+        </p>
+      </header>
+      <div id="statusBar" class="status-bar">准备就绪，等待操作。</div>
+
+      <section class="panel panel-guide">
+        <h2>3 步上手</h2>
+        <div id="experienceSwitch" class="experience-switch">
+          <button
+            id="modeNewbie"
+            class="mode-pill active"
+            type="button"
+            data-ui-mode="newbie"
+          >
+            新手模式
+          </button>
+          <button
+            id="modeExpert"
+            class="mode-pill"
+            type="button"
+            data-ui-mode="expert"
+          >
+            专家模式
+          </button>
+        </div>
+        <div id="experienceHint" class="experience-hint">
+          新手模式：默认最少参数，优先保证首单成功。
+        </div>
+        <ol>
+          <li>启动 SimpleAgent，并确认页面可访问。</li>
+          <li>
+            填写 API 地址和 API Key（严格模式下可从
+            <code>simpleagent.apikey</code> 读取）。
+          </li>
+          <li>选择打印类型，填入打印机地址，点击“发送打印请求”。</li>
+        </ol>
+        <div class="inline-actions">
+          <a class="btn btn-subtle" href="/quick">打开极简体验页（/quick）</a>
+        </div>
+      </section>
+
+      <section class="layout-grid">
+        <div class="panel">
+          <h2>连接配置</h2>
+          <div class="field-grid">
+            <label>
+              API Base URL
+              <input
+                id="baseUrl"
+                type="text"
+                placeholder="http://127.0.0.1:5097"
+              />
+              <span class="hint-text"
+                >页面会记住你最近一次的地址/类型/协议配置，减少重复输入。</span
+              >
+            </label>
+            <label>
+              API Key
+              <div class="inline-field">
+                <input id="apiKey" type="text" placeholder="SimpleClient key" />
+                <button id="copyApiKey" class="btn btn-subtle" type="button">
+                  复制
+                </button>
+              </div>
+              <span class="hint-text"
+                >支持自动读取本机运行密钥并填充，仍可手工覆盖。</span
+              >
+            </label>
+            <div class="field-full key-status-card">
+              <div class="key-status-header">
+                <strong>运行密钥状态（只读）</strong>
+                <button
+                  id="refreshKeyStatus"
+                  class="btn btn-subtle"
+                  type="button"
+                >
+                  刷新
+                </button>
+              </div>
+              <div id="keyStatusText" class="key-status-text">正在检测...</div>
+              <div id="keyStatusMeta" class="key-status-meta">-</div>
+              <div id="keyStatusPath" class="key-status-path">-</div>
+            </div>
+            <div class="field-full runtime-info-card">
+              <strong>服务信息（只读）</strong>
+              <div id="runtimeInfoText" class="runtime-info-text">
+                正在读取...
+              </div>
+            </div>
+            <label class="field-full">
+              打印机地址 Address
+              <input
+                id="address"
+                type="text"
+                placeholder="示例: 127.0.0.1:9100 或 /tmp/simple_text.zpl"
+              />
+              <span class="hint-text">tcp: 127.0.0.1:9100 | file: /tmp/simple_text.zpl | usb: /dev/usb/lp0 | serial/com: COM3:9600</span>
+            </label>
+            <div class="field-full expert-only">
+              <details id="advancedSettings" class="advanced-settings">
+                <summary>高级参数（默认不用改）</summary>
+                <div class="advanced-settings-grid">
+                  <label>
+                    打印机类型 Type
+                    <select id="printType">
+                      <option value="tcp">tcp</option>
+                      <option value="file">file</option>
+                      <option value="usb">usb</option>
+                      <option value="serial">serial</option>
+                      <option value="com">com</option>
+                    </select>
+                    <span class="hint-text">底层支持：tcp / file / usb / serial / com（com 为 serial 别名）。</span>
+                  </label>
+                  <label>
+                    协议 Protocol
+                    <select id="protocol">
+                      <option value="ZPL">ZPL</option>
+                      <option value="TSPL">TSPL</option>
+                      <option value="ESC/POS">ESC/POS</option>
+                    </select>
+                  </label>
+                  <label>
+                    taskId
+                    <div class="inline-field">
+                      <input id="taskId" type="text" />
+                      <button
+                        id="regenTaskId"
+                        class="btn btn-subtle"
+                        type="button"
+                      >
+                        重置
+                      </button>
+                    </div>
+                    <span class="hint-text"
+                      >每次发送建议使用新 taskId。若重复，服务端会返回
+                      TASK_ID_DUPLICATE，页面会自动生成新 taskId。</span
+                    >
+                  </label>
+                </div>
+              </details>
+            </div>
+          </div>
+          <div class="inline-actions">
+            <button id="runSelfCheck" class="btn btn-primary" type="button">
+              一键自检
+            </button>
+            <button
+              id="checkCapabilities"
+              class="btn btn-outline expert-only"
+              type="button"
+            >
+              检测 capabilities
+            </button>
+            <button id="fillExample" class="btn btn-outline" type="button">
+              填充样例（快速测试）
+            </button>
+            <button id="clearResponse" class="btn btn-subtle" type="button">
+              清空响应
+            </button>
+          </div>
+          <div class="hint-text">“填充样例”用于自动填入一套可直接发送的测试参数，帮助首次快速验证链路。</div>
+        </div>
+
+        <div class="panel">
+          <h2>打印请求</h2>
+          <div class="mode-switch" id="modeSwitch">
+            <button type="button" class="mode-btn active" data-mode="text">
+              文本
+            </button>
+            <button
+              type="button"
+              class="mode-btn expert-only"
+              data-mode="template"
+            >
+              模板
+            </button>
+            <button
+              type="button"
+              class="mode-btn expert-only"
+              data-mode="image"
+            >
+              图片
+            </button>
+            <button type="button" class="mode-btn expert-only" data-mode="pdf">
+              PDF
+            </button>
+          </div>
+
+          <div class="mode-panel active" data-panel="text">
+            <label>
+              文本内容
+              <textarea
+                id="textContent"
+                rows="7"
+                placeholder="^XA^FO40,40^A0N,36,36^FDSimpleAgent Demo^FS^XZ"
+              ></textarea>
+            </label>
+          </div>
+
+          <div class="mode-panel expert-only" data-panel="template">
+            <label>
+              模板内容
+              <textarea
+                id="templateContent"
+                rows="5"
+                placeholder="^XA^FO30,30^A0N,30,30^FDLOT: {{Lot}}^FS^XZ"
+              ></textarea>
+            </label>
+            <label>
+              变量 JSON
+              <textarea
+                id="templateVariables"
+                rows="4"
+                placeholder='{"Lot":"LOT-2026-001"}'
+              ></textarea>
+            </label>
+          </div>
+
+          <div class="mode-panel expert-only" data-panel="image">
+            <label>
+              上传图片文件
+              <input id="imageFile" type="file" accept="image/*" />
+            </label>
+            <div class="field-grid">
+              <label>
+                X
+                <input id="imageX" type="number" value="0" />
+              </label>
+              <label>
+                Y
+                <input id="imageY" type="number" value="0" />
+              </label>
+            </div>
+            <label>
+              或直接粘贴 base64Image
+              <textarea
+                id="imageBase64"
+                rows="4"
+                placeholder="可选：base64 图片字符串"
+              ></textarea>
+            </label>
+          </div>
+
+          <div class="mode-panel expert-only" data-panel="pdf">
+            <label>
+              上传 PDF 文件
+              <input id="pdfFile" type="file" accept="application/pdf" />
+            </label>
+            <label>
+              DPI
+              <input
+                id="pdfDpi"
+                type="number"
+                value="203"
+                min="203"
+                max="600"
+                step="1"
+              />
+            </label>
+            <label>
+              或直接粘贴 base64Pdf
+              <textarea
+                id="pdfBase64"
+                rows="4"
+                placeholder="可选：base64 PDF 字符串"
+              ></textarea>
+            </label>
+          </div>
+
+          <div class="inline-actions">
+            <button id="sendPrint" class="btn btn-primary" type="button">
+              发送打印请求
+            </button>
+            <button
+              id="queryStatus"
+              class="btn btn-outline expert-only"
+              type="button"
+            >
+              查询任务状态
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section class="layout-grid">
+        <div class="panel expert-only">
+          <h2>请求预览</h2>
+          <pre id="requestPreview" class="code-block">{}</pre>
+        </div>
+        <div class="panel">
+          <div class="key-status-header">
+            <h2>响应结果</h2>
+            <button id="clearResponseTop" class="btn btn-subtle" type="button">清空</button>
+          </div>
+          <div id="responseMeta" class="response-meta">等待服务端响应时间戳...</div>
+          <pre id="responsePreview" class="code-block">等待请求...</pre>
+        </div>
+      </section>
+
+      <section class="panel expert-only">
+        <div class="key-status-header">
+          <h2>快速调试命令（cURL）</h2>
+          <button id="copyCurl" class="btn btn-subtle" type="button">复制 cURL</button>
+        </div>
+        <pre id="curlPreview" class="code-block"></pre>
+      </section>
+    </div>
+  </body>
+</html>
