@@ -384,7 +384,31 @@ class AtomPrint {
         });
     }
 
-    async getStatus(address, type = 'tcp', protocol = 'ZPL') {
+    async getStatus(taskIdOrAddress, type = 'tcp', protocol = 'ZPL') {
+        const value = (taskIdOrAddress || '').toString().trim();
+        if (!value) {
+            return {
+                success: false,
+                statusCode: 400,
+                message: 'taskId/address is required',
+                errorCode: 'INPUT_REQUIRED'
+            };
+        }
+
+        // Backward-compatible behavior:
+        // - If input looks like a host/path, query printer status.
+        // - Otherwise, query print job status by taskId.
+        const looksLikeAddress = /[:/\\]/.test(value);
+        if (looksLikeAddress) {
+            return this._request('GET', '/api/print/status', {
+                query: { address: value, type, protocolType: protocol }
+            });
+        }
+
+        return this._request('GET', `/api/print/status/${encodeURIComponent(value)}`);
+    }
+
+    async queryPrinterStatus(address, type = 'tcp', protocol = 'ZPL') {
         return this._request('GET', '/api/print/status', {
             query: { address, type, protocolType: protocol }
         });
@@ -407,7 +431,7 @@ class AtomPrint {
 
             const payload = resp.data || {};
             const status = (payload.status || payload.Status || '').toString();
-            if (status === 'Success' || status === 'DeadLetter' || status === 'Error') {
+            if (status === 'Success' || status === 'DeadLetter' || status === 'Error' || status === 'Expired') {
                 return resp;
             }
 
@@ -423,12 +447,22 @@ class AtomPrint {
     }
 
     async smartPrint(templateName, data, printerId = null) {
+        if (await this._isSimpleAgentRuntime()) {
+            return this._unsupportedForSimple('smartPrint');
+        }
         return this._request('POST', '/api/template/print', {
             body: { templateName, data, printerId }
         });
     }
 
     async printLayout(address, layout, options = {}) {
+        if (await this._isSimpleAgentRuntime()) {
+            return this._unsupportedForSimple('printLayout');
+        }
+        const validation = await this.validateLayout(layout, options);
+        if (!validation || validation.success === false) {
+            return validation;
+        }
         return this._request('POST', '/api/layout/print', {
             body: {
                 taskId: options.taskId || this._generateUUID(),
@@ -442,7 +476,27 @@ class AtomPrint {
         });
     }
 
-    async previewLayout(layout) {
+    async validateLayout(layout, options = {}) {
+        if (await this._isSimpleAgentRuntime()) {
+            return this._unsupportedForSimple('validateLayout');
+        }
+        const payload = Object.assign({}, layout || {});
+        if (options && options.dpi && !payload.dpi) {
+            payload.dpi = options.dpi;
+        }
+        return this._request('POST', '/api/layout/validate', {
+            body: payload
+        });
+    }
+
+    async previewLayout(layout, options = {}) {
+        if (await this._isSimpleAgentRuntime()) {
+            return this._unsupportedForSimple('previewLayout');
+        }
+        const validation = await this.validateLayout(layout, options);
+        if (!validation || validation.success === false) {
+            return validation;
+        }
         return this._request('POST', '/api/layout/preview', {
             body: layout,
             responseType: 'blob'
@@ -450,18 +504,30 @@ class AtomPrint {
     }
 
     async discover() {
+        if (await this._isSimpleAgentRuntime()) {
+            return this._unsupportedForSimple('discover');
+        }
         return this._request('GET', '/api/discovery/printers');
     }
 
     async authMe() {
+        if (await this._isSimpleAgentRuntime()) {
+            return this._unsupportedForSimple('authMe');
+        }
         return this._request('GET', '/api/auth/me');
     }
 
     async getPool() {
+        if (await this._isSimpleAgentRuntime()) {
+            return this._unsupportedForSimple('getPool');
+        }
         return this._request('GET', '/api/monitoring/pool');
     }
 
     async getPrintersStatus() {
+        if (await this._isSimpleAgentRuntime()) {
+            return this._unsupportedForSimple('getPrintersStatus');
+        }
         return this._request('GET', '/api/monitoring/printers-status');
     }
 
@@ -499,11 +565,14 @@ class AtomPrint {
             if (responseType === 'blob') {
                 const body = await response.blob();
                 if (!response.ok) {
+                    const parsedError = await this._safeParseBlobJson(body);
                     return {
                         success: false,
                         statusCode: response.status,
-                        message: `HTTP ${response.status}`,
-                        error: await this._safeReadText(body)
+                        message: parsedError && parsedError.message ? parsedError.message : `HTTP ${response.status}`,
+                        errorCode: parsedError && parsedError.errorCode ? parsedError.errorCode : '',
+                        data: parsedError && parsedError.data ? parsedError.data : parsedError,
+                        error: parsedError ? '' : await this._safeReadText(body)
                     };
                 }
                 return { success: true, statusCode: response.status, data: body };
@@ -515,7 +584,8 @@ class AtomPrint {
                     success: false,
                     statusCode: response.status,
                     message: parsed && parsed.message ? parsed.message : `HTTP ${response.status}`,
-                    data: parsed
+                    errorCode: parsed && parsed.errorCode ? parsed.errorCode : '',
+                    data: parsed && parsed.data !== undefined ? parsed.data : parsed
                 };
             }
 
@@ -565,6 +635,16 @@ class AtomPrint {
         }
     }
 
+    async _safeParseBlobJson(blob) {
+        try {
+            const text = await blob.text();
+            if (!text) return null;
+            return JSON.parse(text);
+        } catch {
+            return null;
+        }
+    }
+
     _resolveDispatchMode(options = {}) {
         const local = (options.dispatchMode || '').trim().toLowerCase();
         if (local === 'queued' || local === 'inline') {
@@ -589,6 +669,42 @@ class AtomPrint {
     _normalizePartitionKey(partitionKey) {
         const value = (partitionKey || '').trim();
         return value;
+    }
+
+    async _getCapabilitiesCached() {
+        if (this._capabilitiesCache !== undefined) {
+            return this._capabilitiesCache;
+        }
+
+        try {
+            const caps = await this._request('GET', '/api/capabilities', { timeoutMs: 3000 });
+            this._capabilitiesCache = caps;
+            return caps;
+        } catch {
+            this._capabilitiesCache = null;
+            return null;
+        }
+    }
+
+    async _isSimpleAgentRuntime() {
+        const caps = await this._getCapabilitiesCached();
+        const data = caps && caps.data ? caps.data : null;
+        if (!data) {
+            return false;
+        }
+
+        const edition = (data.edition || '').toString().toLowerCase();
+        const agent = (data.agent || '').toString().toLowerCase();
+        return edition === 'standard' || agent === 'simpleagent';
+    }
+
+    _unsupportedForSimple(methodName) {
+        return {
+            success: false,
+            statusCode: 400,
+            errorCode: 'UNSUPPORTED_IN_SIMPLEAGENT',
+            message: `${methodName} is not supported in SimpleAgent (Standard Edition).`
+        };
     }
 
     _generateUUID() {
@@ -618,7 +734,7 @@ window.addEventListener("DOMContentLoaded", function () {
     strictMode: true,
     lastType: "tcp",
     lastSentTaskId: "",
-    lastResponseTimestampMs: null
+    lastResponseTimestampMs: null,
   };
   const AUTO_QUERY_DELAY_MS = 250;
 
@@ -639,7 +755,7 @@ window.addEventListener("DOMContentLoaded", function () {
     copyResponse: document.getElementById("copyResponse"),
     responseMeta: document.getElementById("responseMeta"),
     response: document.getElementById("response"),
-    statusBar: document.getElementById("statusBar")
+    statusBar: document.getElementById("statusBar"),
   };
 
   init();
@@ -675,7 +791,9 @@ window.addEventListener("DOMContentLoaded", function () {
   async function loadRuntimeInfo() {
     try {
       const baseUrl = normalizeBaseUrl(refs.baseUrl.value);
-      const resp = await fetch(`${baseUrl}/api/runtime/info`, { method: "GET" });
+      const resp = await fetch(`${baseUrl}/api/runtime/info`, {
+        method: "GET",
+      });
       const payload = await safeJson(resp);
       if (resp.ok && payload && payload.success && payload.data) {
         state.strictMode = !!payload.data.strictMode;
@@ -688,7 +806,9 @@ window.addEventListener("DOMContentLoaded", function () {
   async function loadKeyStatus() {
     try {
       const baseUrl = normalizeBaseUrl(refs.baseUrl.value);
-      const resp = await fetch(`${baseUrl}/api/runtime/key-status`, { method: "GET" });
+      const resp = await fetch(`${baseUrl}/api/runtime/key-status`, {
+        method: "GET",
+      });
       const payload = await safeJson(resp);
       renderResponse(payload);
       if (!resp.ok || !payload || !payload.success || !payload.data) {
@@ -703,7 +823,11 @@ window.addEventListener("DOMContentLoaded", function () {
       }
       setStatus("已刷新运行 Key 状态。", true);
     } catch (error) {
-      renderResponse({ success: false, message: "读取 Key 状态异常", data: { error: String(error) } });
+      renderResponse({
+        success: false,
+        message: "读取 Key 状态异常",
+        data: { error: String(error) },
+      });
       setStatus("读取 Key 状态异常。", false);
     }
   }
@@ -727,7 +851,7 @@ window.addEventListener("DOMContentLoaded", function () {
       const baseUrl = normalizeBaseUrl(refs.baseUrl.value);
       const resp = await fetch(`${baseUrl}/api/runtime/self-check`, {
         method: "GET",
-        headers: buildHeaders(refs.apiKey.value.trim())
+        headers: buildHeaders(refs.apiKey.value.trim()),
       });
       const payload = await safeJson(resp);
       renderResponse(payload);
@@ -751,7 +875,11 @@ window.addEventListener("DOMContentLoaded", function () {
         setStatus("一键自检完成，请按返回建议修正配置。", false);
       }
     } catch (error) {
-      renderResponse({ success: false, message: "一键自检异常", data: { error: String(error) } });
+      renderResponse({
+        success: false,
+        message: "一键自检异常",
+        data: { error: String(error) },
+      });
       setStatus("一键自检异常。", false);
     }
   }
@@ -768,7 +896,7 @@ window.addEventListener("DOMContentLoaded", function () {
       const resp = await fetch(`${baseUrl}/api/print/text`, {
         method: "POST",
         headers: buildHeaders(refs.apiKey.value.trim()),
-        body: JSON.stringify(request.body)
+        body: JSON.stringify(request.body),
       });
       const payload = await safeJson(resp);
       renderResponse(payload);
@@ -790,7 +918,11 @@ window.addEventListener("DOMContentLoaded", function () {
       setStatus(`发送失败（HTTP ${resp.status}）。`, false);
     } catch (error) {
       updateQueryStatusEnabled(false);
-      renderResponse({ success: false, message: "发送异常", data: { error: String(error) } });
+      renderResponse({
+        success: false,
+        message: "发送异常",
+        data: { error: String(error) },
+      });
       setStatus("发送异常。", false);
     }
   }
@@ -812,20 +944,32 @@ window.addEventListener("DOMContentLoaded", function () {
       }
 
       const baseUrl = normalizeBaseUrl(refs.baseUrl.value);
-      const resp = await fetch(`${baseUrl}/api/print/status/${encodeURIComponent(taskId)}`, {
-        method: "GET",
-        headers: buildHeaders(refs.apiKey.value.trim())
-      });
+      const resp = await fetch(
+        `${baseUrl}/api/print/status/${encodeURIComponent(taskId)}`,
+        {
+          method: "GET",
+          headers: buildHeaders(refs.apiKey.value.trim()),
+        },
+      );
       const payload = await safeJson(resp);
       renderResponse(payload);
 
       if (resp.ok) {
         setStatus(fromAuto ? "自动回查成功。" : "状态回查成功。", true);
       } else {
-        setStatus(fromAuto ? `自动回查失败（HTTP ${resp.status}）。` : `状态回查失败（HTTP ${resp.status}）。`, false);
+        setStatus(
+          fromAuto
+            ? `自动回查失败（HTTP ${resp.status}）。`
+            : `状态回查失败（HTTP ${resp.status}）。`,
+          false,
+        );
       }
     } catch (error) {
-      renderResponse({ success: false, message: "状态回查异常", data: { error: String(error) } });
+      renderResponse({
+        success: false,
+        message: "状态回查异常",
+        data: { error: String(error) },
+      });
       setStatus(fromAuto ? "自动回查异常。" : "状态回查异常。", false);
     }
   }
@@ -842,13 +986,18 @@ window.addEventListener("DOMContentLoaded", function () {
 
   function syncQueryStatusByTaskId() {
     const currentTaskId = (refs.taskId.value || "").trim();
-    const canQuery = !!currentTaskId && !!state.lastSentTaskId && currentTaskId === state.lastSentTaskId;
+    const canQuery =
+      !!currentTaskId &&
+      !!state.lastSentTaskId &&
+      currentTaskId === state.lastSentTaskId;
     updateQueryStatusEnabled(canQuery);
   }
 
   function updateQueryStatusEnabled(enabled) {
     refs.queryStatus.disabled = !enabled;
-    refs.queryStatus.title = enabled ? "查询最近一次成功发送任务的状态" : "请先发送打印文本";
+    refs.queryStatus.title = enabled
+      ? "查询最近一次成功发送任务的状态"
+      : "请先发送打印文本";
   }
 
   function onConnectionChanged() {
@@ -864,7 +1013,10 @@ window.addEventListener("DOMContentLoaded", function () {
     }
 
     try {
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      if (
+        navigator.clipboard &&
+        typeof navigator.clipboard.writeText === "function"
+      ) {
         await navigator.clipboard.writeText(text);
         setStatus("响应结果已复制。", true);
         return;
@@ -903,8 +1055,8 @@ window.addEventListener("DOMContentLoaded", function () {
         address,
         type: refs.printType.value,
         protocol: "ZPL",
-        content
-      }
+        content,
+      },
     };
   }
 
@@ -925,7 +1077,8 @@ window.addEventListener("DOMContentLoaded", function () {
 
     const timestamp = extractResponseTimestampUtc(payload);
     if (!timestamp) {
-      refs.responseMeta.textContent = "服务端时间戳: 未提供（可能是本地拼装结果）。";
+      refs.responseMeta.textContent =
+        "服务端时间戳: 未提供（可能是本地拼装结果）。";
       refs.responseMeta.classList.add("warn");
       return;
     }
@@ -937,9 +1090,10 @@ window.addEventListener("DOMContentLoaded", function () {
       return;
     }
 
-    const deltaText = state.lastResponseTimestampMs == null
-      ? "首个响应"
-      : `+${Math.max(0, currentMs - state.lastResponseTimestampMs)} ms`;
+    const deltaText =
+      state.lastResponseTimestampMs == null
+        ? "首个响应"
+        : `+${Math.max(0, currentMs - state.lastResponseTimestampMs)} ms`;
     refs.responseMeta.textContent = `服务端时间戳: ${formatLocalTimeWithMs(currentMs)} | 与上次间隔: ${deltaText}`;
     refs.responseMeta.classList.remove("warn");
     state.lastResponseTimestampMs = currentMs;
@@ -950,7 +1104,10 @@ window.addEventListener("DOMContentLoaded", function () {
       return "";
     }
 
-    if (typeof payload.timestampUtc === "string" && payload.timestampUtc.trim()) {
+    if (
+      typeof payload.timestampUtc === "string" &&
+      payload.timestampUtc.trim()
+    ) {
       return payload.timestampUtc.trim();
     }
 
@@ -966,7 +1123,11 @@ window.addEventListener("DOMContentLoaded", function () {
 
         for (const key of Object.keys(current)) {
           const value = current[key];
-          if (key === "timestampUtc" && typeof value === "string" && value.trim()) {
+          if (
+            key === "timestampUtc" &&
+            typeof value === "string" &&
+            value.trim()
+          ) {
             return value.trim();
           }
           if (value && typeof value === "object") {
@@ -983,15 +1144,17 @@ window.addEventListener("DOMContentLoaded", function () {
   function formatLocalTimeWithMs(ms) {
     const date = new Date(ms);
     const pad = (value, size = 2) => String(value).padStart(size, "0");
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
+    return (
+      `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
       `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.` +
-      `${pad(date.getMilliseconds(), 3)}`;
+      `${pad(date.getMilliseconds(), 3)}`
+    );
   }
 
   function buildHeaders(apiKey) {
     const headers = { "Content-Type": "application/json" };
     if (apiKey) {
-      headers["X-API-KEY"] = apiKey;
+      headers["X-Atom-ApiKey"] = apiKey;
     }
     return headers;
   }

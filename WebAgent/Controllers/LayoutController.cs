@@ -8,9 +8,11 @@ using ZL.Print.WebAgent.Attributes;
 using ZL.Print.WebAgent.Models;
 using ZL.Print.WebAgent.Models.Layout;
 using ZL.Print.WebAgent.Services.Layout;
+using ZL.Print.WebAgent.Services.Layout.Calibration;
 using SkiaSharp;
 using Microsoft.Extensions.Caching.Memory;
 using ZL.Print.Contracts;
+using System.Collections.Generic;
 
 namespace ZL.Print.WebAgent.Controllers
 {
@@ -62,7 +64,9 @@ namespace ZL.Print.WebAgent.Controllers
                     return File(cachedPng, "image/png");
                 }
 
-                using var skBitmap = _renderService.RenderToBitmap(layout, targetDpi: layout.Dpi);
+                var options = RenderOptions.ForDpi(layout.Dpi > 0 ? layout.Dpi : 203, RenderMode.PhysicalSizeFirst);
+                options.FailOnReadabilityRisk = true;
+                using var skBitmap = _renderService.RenderToBitmap(layout, targetDpi: options.TargetDpi, options: options);
                 using var image = SKImage.FromBitmap(skBitmap);
                 using var data = image.Encode(SKEncodedImageFormat.Png, 100);
                 
@@ -71,10 +75,51 @@ namespace ZL.Print.WebAgent.Controllers
 
                 return File(pngBytes, "image/png");
             }
+            catch (RenderReadabilityException ex)
+            {
+                _logger.LogWarning(ex, "Layout preview rejected by readability gate");
+                return BadRequest(BuildReadabilityFailResult(ex));
+            }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Layout preview failed");
                 return StatusCode(500, ApiResult<object>.Fail("Layout preview failed."));
+            }
+        }
+
+        [HttpPost("validate")]
+        public IActionResult ValidateLayout([FromBody] AtomLayoutModel layout)
+        {
+            if (layout == null)
+            {
+                return BadRequest(ApiResult<object>.Fail("Invalid Layout JSON"));
+            }
+
+            try
+            {
+                int targetDpi = layout.Dpi > 0 ? layout.Dpi : 203;
+                var options = RenderOptions.ForDpi(targetDpi, RenderMode.PhysicalSizeFirst);
+                options.FailOnReadabilityRisk = true;
+                options.EnforceReadabilityGate = true;
+
+                using var bitmap = _renderService.RenderToBitmap(layout, targetDpi: targetDpi, options: options);
+                return Ok(ApiResult<object>.Ok(new
+                {
+                    Status = "Readable",
+                    TargetDpi = targetDpi,
+                    OutputWidthPx = bitmap.Width,
+                    OutputHeightPx = bitmap.Height
+                }));
+            }
+            catch (RenderReadabilityException ex)
+            {
+                _logger.LogWarning(ex, "Layout validate rejected by readability gate");
+                return BadRequest(BuildReadabilityFailResult(ex));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Layout validate failed");
+                return StatusCode(500, ApiResult<object>.Fail("Layout validate failed."));
             }
         }
 
@@ -103,9 +148,11 @@ namespace ZL.Print.WebAgent.Controllers
             {
                 // Consistency Key: Use the DPI from the request (or printer config)
                 int targetDpi = request.Dpi > 0 ? request.Dpi : 203;
+                var options = RenderOptions.ForDpi(targetDpi, RenderMode.PhysicalSizeFirst);
+                options.FailOnReadabilityRisk = true;
 
                 // 1. Render Layout to SKBitmap (Cross-platform SkiaSharp)
-                using var skBitmap = _renderService.RenderToBitmap(request.Layout, targetDpi: targetDpi, variables: request.Variables);
+                using var skBitmap = _renderService.RenderToBitmap(request.Layout, targetDpi: targetDpi, variables: request.Variables, options: options);
 
                 // 2. Extract raw BGRA pixel data from SKBitmap (Pure Skia Path - No GDI+)
                 // SKBitmap.Bytes gives us direct access to the pixel buffer
@@ -135,11 +182,55 @@ namespace ZL.Print.WebAgent.Controllers
 
                 return Ok(ApiResult<object>.Ok(new { Status = "Success", Details = "Rendered and Sent (Pure Skia)" }));
             }
+            catch (RenderReadabilityException ex)
+            {
+                _logger.LogWarning(ex, "Layout print rejected by readability gate");
+                return BadRequest(BuildReadabilityFailResult(ex));
+            }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Layout printing failed");
                 return StatusCode(500, ApiResult<object>.Fail("Layout print failed."));
             }
+        }
+
+        private static ApiResult<object> BuildReadabilityFailResult(RenderReadabilityException ex)
+        {
+            var advice = ex.Advice;
+            var recommendations = new List<string>();
+            if (advice != null)
+            {
+                if (advice.SuggestedMinWidthMm.HasValue && advice.SuggestedMinHeightMm.HasValue)
+                {
+                    recommendations.Add($"Increase symbol area to at least {advice.SuggestedMinWidthMm.Value:F2}x{advice.SuggestedMinHeightMm.Value:F2} mm.");
+                }
+                else if (advice.SuggestedMinWidthMm.HasValue)
+                {
+                    recommendations.Add($"Increase symbol width to at least {advice.SuggestedMinWidthMm.Value:F2} mm.");
+                }
+
+                if (advice.TargetDpi <= 203)
+                {
+                    recommendations.Add("Raise target DPI to 300 or 600 for micro symbols.");
+                }
+
+                if (string.Equals(advice.SymbolCategory, "1D", StringComparison.OrdinalIgnoreCase))
+                {
+                    recommendations.Add("For compact areas, prefer QR/DataMatrix or shorten 1D content.");
+                }
+            }
+
+            return new ApiResult<object>
+            {
+                Success = false,
+                Message = ex.Message,
+                ErrorCode = ex.ErrorCode,
+                Data = new
+                {
+                    Advice = advice,
+                    Recommendations = recommendations
+                }
+            };
         }
     }
 }

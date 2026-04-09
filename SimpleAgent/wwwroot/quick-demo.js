@@ -5,7 +5,7 @@
     strictMode: true,
     lastType: "tcp",
     lastSentTaskId: "",
-    lastResponseTimestampMs: null
+    lastResponseTimestampMs: null,
   };
   const AUTO_QUERY_DELAY_MS = 250;
 
@@ -26,7 +26,7 @@
     copyResponse: document.getElementById("copyResponse"),
     responseMeta: document.getElementById("responseMeta"),
     response: document.getElementById("response"),
-    statusBar: document.getElementById("statusBar")
+    statusBar: document.getElementById("statusBar"),
   };
 
   init();
@@ -62,7 +62,9 @@
   async function loadRuntimeInfo() {
     try {
       const baseUrl = normalizeBaseUrl(refs.baseUrl.value);
-      const resp = await fetch(`${baseUrl}/api/runtime/info`, { method: "GET" });
+      const resp = await fetch(`${baseUrl}/api/runtime/info`, {
+        method: "GET",
+      });
       const payload = await safeJson(resp);
       if (resp.ok && payload && payload.success && payload.data) {
         state.strictMode = !!payload.data.strictMode;
@@ -75,7 +77,9 @@
   async function loadKeyStatus() {
     try {
       const baseUrl = normalizeBaseUrl(refs.baseUrl.value);
-      const resp = await fetch(`${baseUrl}/api/runtime/key-status`, { method: "GET" });
+      const resp = await fetch(`${baseUrl}/api/runtime/key-status`, {
+        method: "GET",
+      });
       const payload = await safeJson(resp);
       renderResponse(payload);
       if (!resp.ok || !payload || !payload.success || !payload.data) {
@@ -90,7 +94,11 @@
       }
       setStatus("已刷新运行 Key 状态。", true);
     } catch (error) {
-      renderResponse({ success: false, message: "读取 Key 状态异常", data: { error: String(error) } });
+      renderResponse({
+        success: false,
+        message: "读取 Key 状态异常",
+        data: { error: String(error) },
+      });
       setStatus("读取 Key 状态异常。", false);
     }
   }
@@ -114,7 +122,7 @@
       const baseUrl = normalizeBaseUrl(refs.baseUrl.value);
       const resp = await fetch(`${baseUrl}/api/runtime/self-check`, {
         method: "GET",
-        headers: buildHeaders(refs.apiKey.value.trim())
+        headers: buildHeaders(refs.apiKey.value.trim()),
       });
       const payload = await safeJson(resp);
       renderResponse(payload);
@@ -138,7 +146,11 @@
         setStatus("一键自检完成，请按返回建议修正配置。", false);
       }
     } catch (error) {
-      renderResponse({ success: false, message: "一键自检异常", data: { error: String(error) } });
+      renderResponse({
+        success: false,
+        message: "一键自检异常",
+        data: { error: String(error) },
+      });
       setStatus("一键自检异常。", false);
     }
   }
@@ -155,7 +167,7 @@
       const resp = await fetch(`${baseUrl}/api/print/text`, {
         method: "POST",
         headers: buildHeaders(refs.apiKey.value.trim()),
-        body: JSON.stringify(request.body)
+        body: JSON.stringify(request.body),
       });
       const payload = await safeJson(resp);
       renderResponse(payload);
@@ -177,7 +189,11 @@
       setStatus(`发送失败（HTTP ${resp.status}）。`, false);
     } catch (error) {
       updateQueryStatusEnabled(false);
-      renderResponse({ success: false, message: "发送异常", data: { error: String(error) } });
+      renderResponse({
+        success: false,
+        message: "发送异常",
+        data: { error: String(error) },
+      });
       setStatus("发送异常。", false);
     }
   }
@@ -199,20 +215,32 @@
       }
 
       const baseUrl = normalizeBaseUrl(refs.baseUrl.value);
-      const resp = await fetch(`${baseUrl}/api/print/status/${encodeURIComponent(taskId)}`, {
-        method: "GET",
-        headers: buildHeaders(refs.apiKey.value.trim())
-      });
+      const resp = await fetch(
+        `${baseUrl}/api/print/status/${encodeURIComponent(taskId)}`,
+        {
+          method: "GET",
+          headers: buildHeaders(refs.apiKey.value.trim()),
+        },
+      );
       const payload = await safeJson(resp);
       renderResponse(payload);
 
       if (resp.ok) {
         setStatus(fromAuto ? "自动回查成功。" : "状态回查成功。", true);
       } else {
-        setStatus(fromAuto ? `自动回查失败（HTTP ${resp.status}）。` : `状态回查失败（HTTP ${resp.status}）。`, false);
+        setStatus(
+          fromAuto
+            ? `自动回查失败（HTTP ${resp.status}）。`
+            : `状态回查失败（HTTP ${resp.status}）。`,
+          false,
+        );
       }
     } catch (error) {
-      renderResponse({ success: false, message: "状态回查异常", data: { error: String(error) } });
+      renderResponse({
+        success: false,
+        message: "状态回查异常",
+        data: { error: String(error) },
+      });
       setStatus(fromAuto ? "自动回查异常。" : "状态回查异常。", false);
     }
   }
@@ -229,13 +257,18 @@
 
   function syncQueryStatusByTaskId() {
     const currentTaskId = (refs.taskId.value || "").trim();
-    const canQuery = !!currentTaskId && !!state.lastSentTaskId && currentTaskId === state.lastSentTaskId;
+    const canQuery =
+      !!currentTaskId &&
+      !!state.lastSentTaskId &&
+      currentTaskId === state.lastSentTaskId;
     updateQueryStatusEnabled(canQuery);
   }
 
   function updateQueryStatusEnabled(enabled) {
     refs.queryStatus.disabled = !enabled;
-    refs.queryStatus.title = enabled ? "查询最近一次成功发送任务的状态" : "请先发送打印文本";
+    refs.queryStatus.title = enabled
+      ? "查询最近一次成功发送任务的状态"
+      : "请先发送打印文本";
   }
 
   function onConnectionChanged() {
@@ -251,7 +284,10 @@
     }
 
     try {
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      if (
+        navigator.clipboard &&
+        typeof navigator.clipboard.writeText === "function"
+      ) {
         await navigator.clipboard.writeText(text);
         setStatus("响应结果已复制。", true);
         return;
@@ -290,8 +326,8 @@
         address,
         type: refs.printType.value,
         protocol: "ZPL",
-        content
-      }
+        content,
+      },
     };
   }
 
@@ -312,7 +348,8 @@
 
     const timestamp = extractResponseTimestampUtc(payload);
     if (!timestamp) {
-      refs.responseMeta.textContent = "服务端时间戳: 未提供（可能是本地拼装结果）。";
+      refs.responseMeta.textContent =
+        "服务端时间戳: 未提供（可能是本地拼装结果）。";
       refs.responseMeta.classList.add("warn");
       return;
     }
@@ -324,9 +361,10 @@
       return;
     }
 
-    const deltaText = state.lastResponseTimestampMs == null
-      ? "首个响应"
-      : `+${Math.max(0, currentMs - state.lastResponseTimestampMs)} ms`;
+    const deltaText =
+      state.lastResponseTimestampMs == null
+        ? "首个响应"
+        : `+${Math.max(0, currentMs - state.lastResponseTimestampMs)} ms`;
     refs.responseMeta.textContent = `服务端时间戳: ${formatLocalTimeWithMs(currentMs)} | 与上次间隔: ${deltaText}`;
     refs.responseMeta.classList.remove("warn");
     state.lastResponseTimestampMs = currentMs;
@@ -337,7 +375,10 @@
       return "";
     }
 
-    if (typeof payload.timestampUtc === "string" && payload.timestampUtc.trim()) {
+    if (
+      typeof payload.timestampUtc === "string" &&
+      payload.timestampUtc.trim()
+    ) {
       return payload.timestampUtc.trim();
     }
 
@@ -353,7 +394,11 @@
 
         for (const key of Object.keys(current)) {
           const value = current[key];
-          if (key === "timestampUtc" && typeof value === "string" && value.trim()) {
+          if (
+            key === "timestampUtc" &&
+            typeof value === "string" &&
+            value.trim()
+          ) {
             return value.trim();
           }
           if (value && typeof value === "object") {
@@ -370,15 +415,17 @@
   function formatLocalTimeWithMs(ms) {
     const date = new Date(ms);
     const pad = (value, size = 2) => String(value).padStart(size, "0");
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
+    return (
+      `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
       `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.` +
-      `${pad(date.getMilliseconds(), 3)}`;
+      `${pad(date.getMilliseconds(), 3)}`
+    );
   }
 
   function buildHeaders(apiKey) {
     const headers = { "Content-Type": "application/json" };
     if (apiKey) {
-      headers["X-API-KEY"] = apiKey;
+      headers["X-Atom-ApiKey"] = apiKey;
     }
     return headers;
   }

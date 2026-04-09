@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using ZL.Print.Contracts;
 
@@ -284,10 +285,23 @@ namespace ZL.Print.Sentinel.Implementations
         {
             var resources = new List<StoredResource>();
             var data = await SendAndRetryAsync(connection, Encoding.ASCII.GetBytes("^XA^WD*.*^XZ\r\n"), 2000);
-            if (data != null)
+            if (data != null && data.Length > 0)
             {
-                // TODO: 完善解析 ^WD 响应
-                resources.Add(new StoredResource { Name = "All Objects", Type = "Directory", Size = data.Length });
+                var parsed = ParseStoredResources(Encoding.ASCII.GetString(data));
+                if (parsed.Count > 0)
+                {
+                    resources.AddRange(parsed);
+                }
+                else
+                {
+                    resources.Add(new StoredResource
+                    {
+                        Name = "All Objects",
+                        Type = "Directory",
+                        Size = data.Length,
+                        Location = "Unknown"
+                    });
+                }
             }
             return resources;
         }
@@ -399,6 +413,65 @@ namespace ZL.Print.Sentinel.Implementations
         {
             var parts = line.Split(':');
             return parts.Length > 1 ? parts[1].Trim() : string.Empty;
+        }
+
+        private List<StoredResource> ParseStoredResources(string response)
+        {
+            var resources = new List<StoredResource>();
+            if (string.IsNullOrWhiteSpace(response))
+            {
+                return resources;
+            }
+
+            var lines = response.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            foreach (var raw in lines)
+            {
+                var line = raw.Trim();
+                if (line.Length == 0)
+                {
+                    continue;
+                }
+
+                // 典型 ^WD 行里经常包含 "R:NAME.EXT,<size>"、"E:FORM.GRF,<size>" 等。
+                var locationMatch = Regex.Match(line, @"\b([A-Z]):", RegexOptions.CultureInvariant);
+                var fileMatch = Regex.Match(line, @"([A-Za-z0-9_\-]+\.[A-Za-z0-9]{1,8})", RegexOptions.CultureInvariant);
+                var sizeMatch = Regex.Match(line, @"(\d+)\s*$", RegexOptions.CultureInvariant);
+
+                if (!fileMatch.Success)
+                {
+                    continue;
+                }
+
+                var fileName = fileMatch.Groups[1].Value;
+                var dotIndex = fileName.LastIndexOf('.');
+                var extension = dotIndex >= 0 && dotIndex < fileName.Length - 1
+                    ? fileName.Substring(dotIndex + 1).ToUpperInvariant()
+                    : string.Empty;
+                var type = extension switch
+                {
+                    "FNT" or "TTF" => "Font",
+                    "GRF" or "PNG" or "BMP" => "Image",
+                    "FMT" or "LBL" => "Form",
+                    "ZPL" => "Template",
+                    _ => "File"
+                };
+
+                long size = 0;
+                if (sizeMatch.Success)
+                {
+                    long.TryParse(sizeMatch.Groups[1].Value, out size);
+                }
+
+                resources.Add(new StoredResource
+                {
+                    Name = fileName,
+                    Type = type,
+                    Size = size,
+                    Location = locationMatch.Success ? locationMatch.Groups[1].Value : "Unknown"
+                });
+            }
+
+            return resources;
         }
 
         #endregion

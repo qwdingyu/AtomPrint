@@ -158,6 +158,36 @@ namespace ZL.Print.WebAgent.Services.Layout.Calibration
         public int MinBarcodeModuleWidthPx { get; set; } = 2;
 
         /// <summary>
+        /// 1D 条码最小可读模块宽度（像素）- 低于该值视为高风险
+        /// </summary>
+        public int MinReadable1DModuleWidthPx { get; set; } = 2;
+
+        /// <summary>
+        /// 2D 码（QR/DataMatrix）最小可读模块尺寸（像素）- 低于该值视为高风险
+        /// </summary>
+        public int MinReadable2DModuleSizePx { get; set; } = 2;
+
+        /// <summary>
+        /// 1D 条码静区（每侧像素）
+        /// </summary>
+        public int QuietZone1DPx { get; set; } = 8;
+
+        /// <summary>
+        /// 2D 码静区（每侧像素）
+        /// </summary>
+        public int QuietZone2DPx { get; set; } = 4;
+
+        /// <summary>
+        /// 是否启用可读性门禁日志
+        /// </summary>
+        public bool EnforceReadabilityGate { get; set; } = true;
+
+        /// <summary>
+        /// 当检测到不可读风险时，直接抛出异常而不是继续渲染
+        /// </summary>
+        public bool FailOnReadabilityRisk { get; set; } = false;
+
+        /// <summary>
         /// 是否使用打印机校准配置
         /// </summary>
         public bool UsePrinterCalibration { get; set; } = true;

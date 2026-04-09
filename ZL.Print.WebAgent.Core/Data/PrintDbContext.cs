@@ -98,6 +98,7 @@ namespace ZL.Print.WebAgent.Data
         public const string Processing = "Processing";
         public const string Success = "Success";
         public const string DeadLetter = "DeadLetter";
+        public const string Expired = "Expired";
     }
 
     /// <summary>
@@ -128,6 +129,88 @@ namespace ZL.Print.WebAgent.Data
         public float? Offset { get; set; }
     }
 
+    /// <summary>
+    /// 系统用户表：用于 WebAgent 管理后台登录认证。
+    /// </summary>
+    public class SystemUser
+    {
+        [Key]
+        public string Id { get; set; } = Guid.NewGuid().ToString();
+        public string Username { get; set; } = string.Empty;
+        public string PasswordHash { get; set; } = string.Empty;
+        public string Role { get; set; } = "Operator";
+        public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// 系统参数表：用于存储全局配置项（如诊断开关、遥测端点等）。
+    /// </summary>
+    public class SystemParameter
+    {
+        [Key]
+        public string Key { get; set; } = string.Empty;
+        public string Value { get; set; } = string.Empty;
+        public string? Description { get; set; }
+        public string Category { get; set; } = "General";
+        public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// IO 触发器配置：用于 Modbus IO 信号触发打印。
+    /// </summary>
+    public class IoTriggerConfig
+    {
+        [Key]
+        public string Id { get; set; } = Guid.NewGuid().ToString();
+        public string Name { get; set; } = string.Empty;
+        public bool IsEnabled { get; set; } = true;
+        public string RemoteIp { get; set; } = "127.0.0.1";
+        public int RemotePort { get; set; } = 502;
+        public int SlaveId { get; set; } = 1;
+        public string IoType { get; set; } = "Coil";
+        public int Address { get; set; } = 0;
+        public int TriggerValue { get; set; } = 1;
+        public string TemplateName { get; set; } = string.Empty;
+        public string? TargetPrinterId { get; set; }
+        public DateTime? LastTriggerTime { get; set; }
+        public DateTime? LastPolledAt { get; set; }
+        public int? LastSignalValue { get; set; }
+        public string LastResult { get; set; } = string.Empty;
+        public string LastError { get; set; } = string.Empty;
+    }
+
+    public class TelemetryOutboxItem
+    {
+        [Key]
+        public string Id { get; set; } = Guid.NewGuid().ToString();
+        public string Source { get; set; } = string.Empty;
+        public string EventType { get; set; } = string.Empty;
+        public string PayloadJson { get; set; } = string.Empty;
+        public string Endpoint { get; set; } = string.Empty;
+        public string Status { get; set; } = "Queued";
+        public int AttemptCount { get; set; }
+        public DateTime NextAttemptAtUtc { get; set; } = DateTime.UtcNow;
+        public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+        public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+        public DateTime? CompletedAtUtc { get; set; }
+        public string LastError { get; set; } = string.Empty;
+    }
+
+    public class CloudBridgeState
+    {
+        [Key]
+        public string AgentId { get; set; } = string.Empty;
+        public bool Enabled { get; set; }
+        public string ServerUrl { get; set; } = string.Empty;
+        public DateTime? LastPollAtUtc { get; set; }
+        public DateTime? LastSuccessAtUtc { get; set; }
+        public int PollCount { get; set; }
+        public int AcceptedJobs { get; set; }
+        public int DuplicateJobs { get; set; }
+        public string LastError { get; set; } = string.Empty;
+        public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+    }
+
     public class PrintDbContext : DbContext
     {
         public PrintDbContext(DbContextOptions<PrintDbContext> options) : base(options) { }
@@ -140,6 +223,11 @@ namespace ZL.Print.WebAgent.Data
         public DbSet<PrintDispatchJob> PrintDispatchJobs => Set<PrintDispatchJob>();
         public DbSet<PrinterEventLog> PrinterEventLogs => Set<PrinterEventLog>();
         public DbSet<ModbusPointMapping> ModbusPointMappings => Set<ModbusPointMapping>();
+        public DbSet<SystemUser> SystemUsers => Set<SystemUser>();
+        public DbSet<SystemParameter> SystemParameters => Set<SystemParameter>();
+        public DbSet<IoTriggerConfig> IoTriggerConfigs => Set<IoTriggerConfig>();
+        public DbSet<TelemetryOutboxItem> TelemetryOutboxItems => Set<TelemetryOutboxItem>();
+        public DbSet<CloudBridgeState> CloudBridgeStates => Set<CloudBridgeState>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {

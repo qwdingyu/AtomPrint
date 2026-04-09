@@ -2,15 +2,27 @@
 
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
-    <Version>1.0.0</Version>
-    <Authors>ZL.Print</Authors>
-    <Description>Industrial Label Printing Middleware (ZPL)</Description>
+    <Version>1.0.1</Version>
+    <Authors>AtomPrint Team</Authors>
+    <Company>ZL.Print</Company>
+    <Product>AtomPrint Core</Product>
+    <Description>High-performance, cross-platform industrial label printing engine. Supports
+      ZPL/TSPL/CPCL/ESC-POS protocols with tiered font fallback and DPI-aware rendering.</Description>
+    <PackageProjectUrl>https://github.com/ZL-Print/AtomPrint</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/ZL-Print/AtomPrint.git</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageTags>zpl;label-printing;zebra;industrial;skiasharp;cross-platform;dotnet</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
+    <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
     <LangVersion>9.0</LangVersion>
     <Nullable>enable</Nullable>
-    <!-- <NoWarn>CS0168;CS0219</NoWarn> -->
   </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
 
   <ItemGroup>
     <Compile Remove="PrintBarCode.cs" />

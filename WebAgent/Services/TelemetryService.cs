@@ -1,8 +1,13 @@
 using System;
+using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using ZL.Print.Sentinel.Contracts;
 using ZL.Print.Sentinel.Core;
+using ZL.Print.WebAgent.Data;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.EntityFrameworkCore;
 
 namespace ZL.Print.WebAgent.Services
 {
@@ -13,11 +18,21 @@ namespace ZL.Print.WebAgent.Services
     public class TelemetryService
     {
         private readonly ILogger<TelemetryService> _logger;
-        // private readonly string _telemetryEndpoint = "https://telemetry.atomprint.io/api/v1/reports"; // 示例端点 (暂未使用)
+        private readonly IServiceScopeFactory _scopeFactory;
+        private readonly TelemetryOptions _options;
+        private static readonly JsonSerializerOptions JsonOptions = new()
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+        };
 
-        public TelemetryService(ILogger<TelemetryService> logger)
+        public TelemetryService(
+            ILogger<TelemetryService> logger,
+            IServiceScopeFactory scopeFactory,
+            IOptions<TelemetryOptions> options)
         {
             _logger = logger;
+            _scopeFactory = scopeFactory;
+            _options = options.Value ?? new TelemetryOptions();
         }
 
         /// <summary>
@@ -41,13 +56,8 @@ namespace ZL.Print.WebAgent.Services
                     RawData = result.RawData
                 };
 
-                // TODO: 实际上报逻辑
-                // await HttpClient.PostAsJsonAsync(_telemetryEndpoint, report);
-                
-                _logger.LogDebug("遥测数据已准备: {Protocol} - {Model}", result.Protocol, report.Model);
-                
-                // 当前为演示模式,仅记录日志
-                await Task.CompletedTask;
+                await EnqueueAsync("AUTO_DIAGNOSTIC", "COMPATIBILITY", report);
+                _logger.LogDebug("遥测数据已入队: {Protocol} - {Model}", result.Protocol, report.Model);
             }
             catch (Exception ex)
             {
@@ -71,13 +81,67 @@ namespace ZL.Print.WebAgent.Services
                     Context = context
                 };
 
-                _logger.LogDebug("错误遥测已准备: {Protocol} - {Error}", protocol, error);
-                await Task.CompletedTask;
+                await EnqueueAsync("AUTO_ERROR", "ERROR", errorReport);
+                _logger.LogDebug("错误遥测已入队: {Protocol} - {Error}", protocol, error);
             }
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "错误遥测上报失败,已忽略");
             }
+        }
+
+        public async Task<TelemetryOutboxItem> EnqueueAsync(string source, string eventType, object payload)
+        {
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<PrintDbContext>();
+            var endpoint = (_options.Endpoint ?? string.Empty).Trim();
+            var status = !_options.Enabled
+                ? "Paused"
+                : string.IsNullOrWhiteSpace(endpoint)
+                    ? "Blocked"
+                    : "Queued";
+
+            var item = new TelemetryOutboxItem
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                Source = string.IsNullOrWhiteSpace(source) ? "UNKNOWN" : source.Trim(),
+                EventType = string.IsNullOrWhiteSpace(eventType) ? "UNKNOWN" : eventType.Trim(),
+                PayloadJson = JsonSerializer.Serialize(payload, JsonOptions),
+                Endpoint = endpoint,
+                Status = status,
+                AttemptCount = 0,
+                NextAttemptAtUtc = DateTime.UtcNow,
+                CreatedAtUtc = DateTime.UtcNow,
+                UpdatedAtUtc = DateTime.UtcNow
+            };
+
+            db.TelemetryOutboxItems.Add(item);
+            await db.SaveChangesAsync();
+            return item;
+        }
+
+        public async Task<object> GetOutboxStatusAsync()
+        {
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<PrintDbContext>();
+            var rows = await db.TelemetryOutboxItems
+                .AsNoTracking()
+                .GroupBy(x => x.Status)
+                .Select(g => new { Status = g.Key, Count = g.Count() })
+                .ToListAsync();
+            var latest = await db.TelemetryOutboxItems
+                .AsNoTracking()
+                .OrderByDescending(x => x.UpdatedAtUtc)
+                .Take(10)
+                .ToListAsync();
+
+            return new
+            {
+                Enabled = _options.Enabled,
+                Endpoint = _options.Endpoint,
+                StatusBreakdown = rows,
+                Recent = latest
+            };
         }
     }
 }

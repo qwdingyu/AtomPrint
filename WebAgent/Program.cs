@@ -89,10 +89,13 @@ builder.Services.AddSingleton<AuthTokenService>();
 builder.Services.AddSingleton<PasswordHashService>();
 builder.Services.Configure<PrintDispatchOptions>(builder.Configuration.GetSection("PrintDispatch"));
 builder.Services.Configure<ProtocolGuardOptions>(builder.Configuration.GetSection("ProtocolGuard"));
+builder.Services.Configure<TelemetryOptions>(builder.Configuration.GetSection("Telemetry"));
+builder.Services.Configure<CloudBridgeOptions>(builder.Configuration.GetSection("CloudBridge"));
 builder.Services.AddSingleton<PrintExecutionService>();
 builder.Services.AddSingleton<PrintDispatchService>();
 builder.Services.AddSingleton<PrintProtocolGuardService>();
 builder.Services.AddHostedService<CloudBridgeService>();
+builder.Services.AddHostedService<TelemetryDispatchService>();
 builder.Services.AddHostedService<PrintDispatchWorker>();
 builder.Services.AddHostedService<PrintDispatchArchiveService>();
 builder.Services.AddHostedService<DiagnosticSettingsWatcherService>();
@@ -148,6 +151,8 @@ using (var scope = app.Services.CreateScope())
         db.Database.ExecuteSqlRaw("CREATE TABLE IF NOT EXISTS \"SystemUsers\" (\"Id\" TEXT NOT NULL PRIMARY KEY, \"Username\" TEXT NOT NULL, \"PasswordHash\" TEXT NOT NULL, \"Role\" TEXT NOT NULL, \"CreatedAt\" TEXT NOT NULL);");
         db.Database.ExecuteSqlRaw("CREATE TABLE IF NOT EXISTS \"SystemParameters\" (\"Key\" TEXT NOT NULL PRIMARY KEY, \"Value\" TEXT NOT NULL, \"Description\" TEXT, \"Category\" TEXT NOT NULL, \"UpdatedAt\" TEXT NOT NULL);");
         db.Database.ExecuteSqlRaw("CREATE TABLE IF NOT EXISTS \"PrintDispatchJobs\" (\"Id\" TEXT NOT NULL PRIMARY KEY, \"TaskId\" TEXT NOT NULL, \"JobType\" TEXT NOT NULL, \"Priority\" INTEGER NOT NULL DEFAULT 0, \"PartitionKey\" TEXT NOT NULL DEFAULT '', \"Address\" TEXT NOT NULL, \"Type\" TEXT NOT NULL, \"Protocol\" TEXT NOT NULL, \"PayloadJson\" TEXT NOT NULL, \"Status\" TEXT NOT NULL, \"AttemptCount\" INTEGER NOT NULL, \"MaxAttempts\" INTEGER NOT NULL, \"NextAttemptAtUtc\" TEXT NOT NULL, \"CreatedAtUtc\" TEXT NOT NULL, \"UpdatedAtUtc\" TEXT NOT NULL, \"ProcessingStartedAtUtc\" TEXT NULL, \"CompletedAtUtc\" TEXT NULL, \"LastError\" TEXT NULL, \"Source\" TEXT NULL);");
+        db.Database.ExecuteSqlRaw("CREATE TABLE IF NOT EXISTS \"TelemetryOutboxItems\" (\"Id\" TEXT NOT NULL PRIMARY KEY, \"Source\" TEXT NOT NULL, \"EventType\" TEXT NOT NULL, \"PayloadJson\" TEXT NOT NULL, \"Endpoint\" TEXT NOT NULL, \"Status\" TEXT NOT NULL, \"AttemptCount\" INTEGER NOT NULL, \"NextAttemptAtUtc\" TEXT NOT NULL, \"CreatedAtUtc\" TEXT NOT NULL, \"UpdatedAtUtc\" TEXT NOT NULL, \"CompletedAtUtc\" TEXT NULL, \"LastError\" TEXT NOT NULL DEFAULT '');");
+        db.Database.ExecuteSqlRaw("CREATE TABLE IF NOT EXISTS \"CloudBridgeStates\" (\"AgentId\" TEXT NOT NULL PRIMARY KEY, \"Enabled\" INTEGER NOT NULL, \"ServerUrl\" TEXT NOT NULL, \"LastPollAtUtc\" TEXT NULL, \"LastSuccessAtUtc\" TEXT NULL, \"PollCount\" INTEGER NOT NULL, \"AcceptedJobs\" INTEGER NOT NULL, \"DuplicateJobs\" INTEGER NOT NULL, \"LastError\" TEXT NOT NULL DEFAULT '', \"UpdatedAtUtc\" TEXT NOT NULL);");
         db.Database.ExecuteSqlRaw("CREATE UNIQUE INDEX IF NOT EXISTS \"IX_SystemUsers_Username\" ON \"SystemUsers\" (\"Username\");");
         db.Database.ExecuteSqlRaw("CREATE UNIQUE INDEX IF NOT EXISTS \"IX_PrintDispatchJobs_TaskId\" ON \"PrintDispatchJobs\" (\"TaskId\");");
         db.Database.ExecuteSqlRaw("CREATE INDEX IF NOT EXISTS \"IX_PrintDispatchJobs_Status_NextAttemptAtUtc\" ON \"PrintDispatchJobs\" (\"Status\", \"NextAttemptAtUtc\");");
@@ -155,6 +160,7 @@ using (var scope = app.Services.CreateScope())
         db.Database.ExecuteSqlRaw("CREATE INDEX IF NOT EXISTS \"IX_PrintDispatchJobs_Status_UpdatedAtUtc\" ON \"PrintDispatchJobs\" (\"Status\", \"UpdatedAtUtc\");");
         db.Database.ExecuteSqlRaw("CREATE INDEX IF NOT EXISTS \"IX_PrintDispatchJobs_Status_Priority_CreatedAtUtc\" ON \"PrintDispatchJobs\" (\"Status\", \"Priority\", \"CreatedAtUtc\");");
         db.Database.ExecuteSqlRaw("CREATE INDEX IF NOT EXISTS \"IX_PrintDispatchJobs_CreatedAtUtc\" ON \"PrintDispatchJobs\" (\"CreatedAtUtc\");");
+        db.Database.ExecuteSqlRaw("CREATE INDEX IF NOT EXISTS \"IX_TelemetryOutboxItems_Status_NextAttemptAtUtc\" ON \"TelemetryOutboxItems\" (\"Status\", \"NextAttemptAtUtc\");");
         
         // 2) 检查并补齐缺失列
         var columns = db.Database.SqlQueryRaw<string>("SELECT name FROM pragma_table_info('PrintJobLogs')").ToList();
@@ -177,6 +183,32 @@ using (var scope = app.Services.CreateScope())
         if (!dispatchColumns.Contains("ProcessingStartedAtUtc"))
         {
             db.Database.ExecuteSqlRaw("ALTER TABLE \"PrintDispatchJobs\" ADD COLUMN \"ProcessingStartedAtUtc\" TEXT NULL;");
+        }
+
+        if (!dispatchColumns.Contains("ExpiresAtUtc"))
+        {
+            db.Database.ExecuteSqlRaw("ALTER TABLE \"PrintDispatchJobs\" ADD COLUMN \"ExpiresAtUtc\" TEXT NULL;");
+        }
+
+        var ioTriggerColumns = db.Database.SqlQueryRaw<string>("SELECT name FROM pragma_table_info('IoTriggerConfigs')").ToList();
+        if (!ioTriggerColumns.Contains("LastPolledAt"))
+        {
+            db.Database.ExecuteSqlRaw("ALTER TABLE \"IoTriggerConfigs\" ADD COLUMN \"LastPolledAt\" TEXT NULL;");
+        }
+
+        if (!ioTriggerColumns.Contains("LastSignalValue"))
+        {
+            db.Database.ExecuteSqlRaw("ALTER TABLE \"IoTriggerConfigs\" ADD COLUMN \"LastSignalValue\" INTEGER NULL;");
+        }
+
+        if (!ioTriggerColumns.Contains("LastResult"))
+        {
+            db.Database.ExecuteSqlRaw("ALTER TABLE \"IoTriggerConfigs\" ADD COLUMN \"LastResult\" TEXT NOT NULL DEFAULT '';");
+        }
+
+        if (!ioTriggerColumns.Contains("LastError"))
+        {
+            db.Database.ExecuteSqlRaw("ALTER TABLE \"IoTriggerConfigs\" ADD COLUMN \"LastError\" TEXT NOT NULL DEFAULT '';");
         }
     }
     catch (Exception ex)

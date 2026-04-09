@@ -312,6 +312,12 @@ function bindDeclarativeActions() {
             case 'preview-template':
                 previewTemplate();
                 break;
+            case 'validate-template':
+                validateTemplate();
+                break;
+            case 'print-template':
+                printTemplateToDevice();
+                break;
             case 'save-template':
                 saveTemplate();
                 break;
@@ -382,7 +388,7 @@ function bindDeclarativeActions() {
                 const printerId = actionEl.dataset.printerId || '';
                 const printer = printerConfigs.find(p => p.id === printerId);
                 if (printer) {
-                    testPrint(printer.name, printer.address, printer.type);
+                    testPrint(printer.name, printer.address, printer.type, printer.protocol);
                 }
                 break;
             }
@@ -817,6 +823,7 @@ function refreshData(tabId) {
         case 'monitor': 
             loadLogs(1);
             loadHardwareEvents();
+            loadAnalysisDashboard();
             break;
         case 'live':
             initLiveMonitor();
@@ -828,12 +835,144 @@ function refreshData(tabId) {
         case 'maintenance':
             loadPrintersToMaintSelect();
             loadSystemParams();
+            loadMaintenanceCapabilities();
+            loadIntegrationStatus();
             break;
         case 'modbus':
             loadModbusTemplates();
             loadModbusMappings();
             loadIoTriggers();
             break;
+    }
+}
+
+function renderAnalysisList(containerId, items, renderItem) {
+    const container = document.getElementById(containerId);
+    if (!container) return;
+    if (!Array.isArray(items) || items.length === 0) {
+        container.innerHTML = '<p class="placeholder-note">暂无数据</p>';
+        return;
+    }
+
+    container.innerHTML = items.map(renderItem).join('');
+}
+
+async function loadAnalysisDashboard() {
+    try {
+        const [dailyRes, errorRes, perfRes] = await Promise.all([
+            secureFetch('/api/analysis/daily?days=7'),
+            secureFetch('/api/analysis/errors'),
+            secureFetch('/api/analysis/performance')
+        ]);
+
+        const [dailyJson, errorJson, perfJson] = await Promise.all([
+            readObjectJson(dailyRes),
+            readObjectJson(errorRes),
+            readObjectJson(perfRes)
+        ]);
+
+        renderAnalysisList('analysis-daily-summary', dailyJson.data || [], item => {
+            return `<div class="analysis-pill"><strong>${item.date}</strong>总量 ${item.total} / 成功 ${item.success} / 失败 ${item.error}</div>`;
+        });
+
+        const topErrors = errorJson.data && Array.isArray(errorJson.data.topErrors) ? errorJson.data.topErrors : [];
+        renderAnalysisList('analysis-error-summary', topErrors, item => {
+            return `<div class="analysis-pill"><strong>${escapeHtml(item.errorMessage || 'Unknown')}</strong>出现 ${item.count} 次</div>`;
+        });
+
+        const perf = perfJson.data && Array.isArray(perfJson.data.avgDurationByJobType) ? perfJson.data.avgDurationByJobType : [];
+        renderAnalysisList('analysis-perf-summary', perf, item => {
+            return `<div class="analysis-pill"><strong>${escapeHtml(item.jobType || 'Unknown')}</strong>平均 ${Math.round(item.avgDurationMs || 0)} ms</div>`;
+        });
+    } catch (e) {
+        ['analysis-daily-summary', 'analysis-error-summary', 'analysis-perf-summary'].forEach(id => {
+            const container = document.getElementById(id);
+            if (container) {
+                container.innerHTML = `<p class="preview-error">分析摘要加载失败: ${escapeHtml(e.message || '未知错误')}</p>`;
+            }
+        });
+    }
+}
+
+async function loadMaintenanceCapabilities() {
+    const container = document.getElementById('maint-sentinel-meta');
+    if (!container) return;
+
+    try {
+        const [capRes, hwidRes] = await Promise.all([
+            secureFetch('/api/maintenance/diagnostic/capabilities'),
+            secureFetch('/api/maintenance/sentinel/hwid')
+        ]);
+        const [capJson, hwidJson] = await Promise.all([
+            readObjectJson(capRes),
+            readObjectJson(hwidRes)
+        ]);
+
+        const hwid = hwidJson && hwidJson.success ? (hwidJson.data || '-') : '读取失败';
+        const capabilityKeys = capJson && capJson.success && capJson.data ? Object.keys(capJson.data) : [];
+        const capabilityText = capabilityKeys.length > 0
+            ? capabilityKeys.map(key => `${key}: ${capJson.data[key].supportsSelfTest ? 'SelfTest' : '-'}${capJson.data[key].supportsCalibration ? ' / Calibrate' : ''}`).join('<br>')
+            : '无能力数据';
+
+        container.innerHTML = `
+            <div class="analysis-pill">
+                <strong>Sentinel HWID</strong>
+                <div class="text-xxs">${escapeHtml(hwid)}</div>
+            </div>
+            <div class="analysis-pill">
+                <strong>诊断能力</strong>
+                <div class="text-xxs">${capabilityText}</div>
+            </div>`;
+    } catch (e) {
+        container.innerHTML = `<p class="preview-error">Sentinel 元数据加载失败: ${escapeHtml(e.message || '未知错误')}</p>`;
+    }
+}
+
+async function loadIntegrationStatus() {
+    const container = document.getElementById('maint-integration-meta');
+    if (!container) return;
+
+    try {
+        const [telemetryRes, cloudBridgeRes] = await Promise.all([
+            secureFetch('/api/maintenance/telemetry/status'),
+            secureFetch('/api/maintenance/cloudbridge/status')
+        ]);
+        const [telemetryJson, cloudBridgeJson] = await Promise.all([
+            readObjectJson(telemetryRes),
+            readObjectJson(cloudBridgeRes)
+        ]);
+
+        const telemetry = telemetryJson && telemetryJson.success ? telemetryJson.data : null;
+        const cloudBridge = cloudBridgeJson && cloudBridgeJson.success ? cloudBridgeJson.data : null;
+
+        const telemetryText = telemetry
+            ? `Enabled=${telemetry.enabled ? 'true' : 'false'} / Endpoint=${escapeHtml(telemetry.endpoint || '-')}`
+            : '不可用';
+        const telemetryRecent = telemetry && Array.isArray(telemetry.recent) ? telemetry.recent.slice(0, 3) : [];
+        const telemetryRecentHtml = telemetryRecent.length > 0
+            ? telemetryRecent.map(item => `<div class="text-xxs">${escapeHtml(item.eventType)} - ${escapeHtml(item.status)}</div>`).join('')
+            : '<div class="text-xxs">暂无最近记录</div>';
+
+        const bridgeText = cloudBridge
+            ? `Enabled=${cloudBridge.enabled ? 'true' : 'false'} / Agent=${escapeHtml(cloudBridge.agentId || cloudBridge.agentID || cloudBridge.agentid || '-')}`
+            : '不可用';
+        const bridgeMeta = cloudBridge
+            ? `<div class="text-xxs">Polls=${cloudBridge.pollCount || 0} / Accepted=${cloudBridge.acceptedJobs || 0} / Duplicates=${cloudBridge.duplicateJobs || 0}</div>`
+            : '<div class="text-xxs">暂无状态</div>';
+
+        container.innerHTML = `
+            <div class="analysis-pill">
+                <strong>Telemetry</strong>
+                <div class="text-xxs">${telemetryText}</div>
+                ${telemetryRecentHtml}
+            </div>
+            <div class="analysis-pill">
+                <strong>CloudBridge</strong>
+                <div class="text-xxs">${bridgeText}</div>
+                ${bridgeMeta}
+            </div>`;
+    } catch (e) {
+        container.innerHTML = `<p class="preview-error">集成状态加载失败: ${escapeHtml(e.message || '未知错误')}</p>`;
     }
 }
 
@@ -864,12 +1003,15 @@ async function loadIoTriggers() {
         body.innerHTML = '';
         json.data.forEach(c => {
             const lastTime = c.lastTriggerTime ? formatLocalTime(c.lastTriggerTime) : '从未触发';
+            const signalText = c.lastSignalValue === null || c.lastSignalValue === undefined ? '-' : String(c.lastSignalValue);
+            const resultText = c.lastResult || 'Idle';
+            const errorText = c.lastError ? `<div class="text-error text-xxs">${c.lastError}</div>` : '';
             body.innerHTML += `<tr>
                 <td><b>${c.name}</b></td>
                 <td><code>${c.remoteIp}</code></td>
                 <td>${c.ioType}: ${c.address}</td>
                 <td><span class="badge badge-success">${c.templateName}</span></td>
-                <td class="text-xxs">上次触发: ${lastTime}</td>
+                <td class="text-xxs">上次触发: ${lastTime}<br>最近信号: ${signalText}<br>${resultText}${errorText}</td>
                 <td>
                     <button data-action="delete-io-trigger" data-id="${c.id}" class="btn btn-outline btn-xs btn-outline-danger">删除</button>
                 </td>
@@ -1067,12 +1209,15 @@ async function runDiscovery() {
         devices.forEach(d => {
             const div = document.createElement('div');
             div.className = 'card discovery-item';
-            div.innerHTML = `<b>${d.name}</b> <br> <span class="text-accent">${d.address}</span> [${d.type.toUpperCase()}]`;
+            const protocol = d.protocol || 'ZPL';
+            div.innerHTML = `<b>${d.name}</b> <br> <span class="text-accent">${d.address}</span> [${d.type.toUpperCase()} / ${protocol}]`;
             div.onclick = () => {
                 showTab('hardware');
                 document.getElementById('prn-name').value = d.name;
                 document.getElementById('prn-address').value = d.address;
                 document.getElementById('prn-type').value = d.type;
+                document.getElementById('prn-protocol').value = protocol;
+                showToast(`已填充发现结果: ${d.name} / ${protocol}`);
                 window.scrollTo({ top: 300, behavior: 'smooth' });
             };
             container.appendChild(div);
@@ -1092,6 +1237,30 @@ async function loadPrintersToDebugSelect() {
     sel.innerHTML = '<option value="">-- 选择目标打印机 --</option>';
     const prns = json.data || [];
     prns.forEach(p => {
+        sel.innerHTML += `<option value="${p.id}">${p.name} (${p.address})</option>`;
+    });
+}
+
+function populatePrinterSelect(selectId, options = {}) {
+    const sel = document.getElementById(selectId);
+    if (!sel) return;
+
+    const includeAuto = !!options.includeAuto;
+    const autoLabel = options.autoLabel || '-- 系统自动择优 (Auto Route) --';
+    const emptyLabel = options.emptyLabel || '-- 选择目标打印机 --';
+
+    sel.innerHTML = includeAuto
+        ? `<option value="">${autoLabel}</option>`
+        : `<option value="">${emptyLabel}</option>`;
+
+    if (includeAuto) {
+        const groups = [...new Set(printerConfigs.filter(p => p.groupName).map(p => p.groupName))];
+        groups.forEach(g => {
+            sel.innerHTML += `<option value="${g}">集群队列: [${g}] (支持故障转移)</option>`;
+        });
+    }
+
+    printerConfigs.forEach(p => {
         sel.innerHTML += `<option value="${p.id}">${p.name} (${p.address})</option>`;
     });
 }
@@ -1126,17 +1295,8 @@ async function loadPrintersToSelect() {
     const json = await readObjectJson(pRes);
     if (!json.success) return;
     printerConfigs = json.data || [];
-    const sel = document.getElementById('smart-printer-select');
-    if (!sel) return;
-    
-    sel.innerHTML = '<option value="">-- 系统自动择优 (Auto Route) --</option>';
-    const groups = [...new Set(printerConfigs.filter(p => p.groupName).map(p => p.groupName))];
-    groups.forEach(g => {
-        sel.innerHTML += `<option value="${g}">集群队列: [${g}] (支持故障转移)</option>`;
-    });
-    printerConfigs.forEach(p => {
-        sel.innerHTML += `<option value="${p.id}">终端单点: ${p.name} (${p.address})</option>`;
-    });
+    populatePrinterSelect('smart-printer-select', { includeAuto: true });
+    populatePrinterSelect('designer-printer-select');
 }
 
 function selectScenario(t) {
@@ -1188,7 +1348,8 @@ async function executeSmartPrint() {
         if(res.success && res.data && res.data.jobId) {
             showToast(`✅ 任务 ${res.data.jobId.substring(0,8)} 已下派`);
         } else {
-            showToast('❌ 调度异常: ' + (res.message || '未知错误'), 'error');
+            const suffix = res && res.errorCode ? ` [${res.errorCode}]` : '';
+            showToast('❌ 调度异常: ' + ((res && res.message) || '未知错误') + suffix, 'error');
         }
     } catch (e) {
         showToast('❌ 通信失败: ' + e.message, 'error');
@@ -1196,10 +1357,10 @@ async function executeSmartPrint() {
 }
 
 async function simulateLoad() {
-    if(!currentTemplates.length) return alert('🚨 数据未加载，请刷新页面');
+    if(!currentTemplates.length) return showToast('🚨 数据未加载，请刷新页面', 'warning');
     
     const count = 5;
-    alert(`🚀 压力测试模式: 将模拟并发下发 ${count} 个混合作业，请实时观察“连接矩阵”。`);
+    showToast(`🚀 压力测试模式: 将模拟并发下发 ${count} 个混合作业，请实时观察“连接矩阵”。`);
     
     const tasks = [];
     for(let i=0; i<count; i++) {
@@ -1210,6 +1371,16 @@ async function simulateLoad() {
     
     await Promise.all(tasks);
     showTab('monitor');
+}
+
+function renderDiagnosticCard(diag, statusEl, finger) {
+    statusEl.innerText = T('msg_diag_ready');
+    let html = `<div class="diag-card">`;
+    for (let key in diag) {
+        html += `<div class="diag-item"><b>${key}:</b><br><pre class="diag-pre">${diag[key]}</pre></div>`;
+    }
+    html += `</div>`;
+    finger.innerHTML = html;
 }
 
 // --- Hardware Management ---
@@ -1337,6 +1508,11 @@ async function refreshPrinterStatuses() {
 async function runDiagnostics(id, name, address, type, protocol) {
     console.log(`[Diagnostic] Starting for ${name} at ${address}...`, {id, type, protocol});
     showToast(`正在对 [${name}] 发起深度诊断...`);
+    const statusEl = document.getElementById('deep-diag-status');
+    const finger = document.getElementById('maint-fingerprint');
+    const maintSelect = document.getElementById('maint-printer-select');
+    if (maintSelect) maintSelect.value = id;
+    if (statusEl) statusEl.innerText = T('msg_diagnosing');
     try {
         const res = await apiFetch('/api/maintenance/diagnostics', {
             method: 'POST',
@@ -1345,14 +1521,18 @@ async function runDiagnostics(id, name, address, type, protocol) {
         });
         const json = await readObjectJson(res);
         if(json.success && json.data) {
-            console.log(json.data,'==================================');
             const diag = json.data;
-            let msg = `诊断完成:\n- 识别信息: ${diag.Printer_Model || '未知'}\n- 固件版本: ${diag.FW_Version || 'N/A'}\n- 物理状态: ${diag.Status || '就绪'}`;
-            alert(msg); 
+            if (statusEl && finger) {
+                renderDiagnosticCard(diag, statusEl, finger);
+            }
+            showTab('maintenance');
+            showToast(`诊断完成: ${diag.Printer_Model || '未知设备'} / ${diag.Status || '就绪'}`);
         } else {
+            if (statusEl) statusEl.innerText = T('msg_exec_fail', json.message || '未知错误');
             showToast('诊断过程失败: ' + (json.message || '未知错误'), 'error');
         }
     } catch (e) {
+        if (statusEl) statusEl.innerText = T('msg_exec_fail', e.message);
         showToast('诊断异常: ' + e.message, 'error');
     }
 }
@@ -1402,12 +1582,100 @@ async function deletePrinter(id) {
 }
 
 // --- Designer ---
+function escapeHtml(value) {
+    return String(value || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function tryParseAtomLayout(content) {
+    const raw = (content || '').trim();
+    if (!raw || !raw.startsWith('{')) {
+        return null;
+    }
+
+    try {
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            return null;
+        }
+
+        if (!Array.isArray(parsed.elements) || typeof parsed.width !== 'number' || typeof parsed.height !== 'number') {
+            return null;
+        }
+
+        return parsed;
+    } catch {
+        return null;
+    }
+}
+
+function renderLayoutAdvice(previewArea, result) {
+    const payload = result && result.data && typeof result.data === 'object' ? result.data : null;
+    const advice = payload && payload.advice && typeof payload.advice === 'object' ? payload.advice : null;
+    const recommendations = payload && Array.isArray(payload.recommendations) ? payload.recommendations : [];
+    const title = escapeHtml(result && result.message ? result.message : '布局校验失败');
+
+    let meta = '';
+    if (advice) {
+        const metaParts = [];
+        if (typeof advice.elementIndex === 'number') metaParts.push(`元素 #${advice.elementIndex}`);
+        if (advice.elementType) metaParts.push(`类型 ${escapeHtml(advice.elementType)}`);
+        if (advice.targetDpi) metaParts.push(`DPI ${advice.targetDpi}`);
+        if (advice.currentModulePx || advice.requiredModulePx) metaParts.push(`模块 ${advice.currentModulePx}px -> ${advice.requiredModulePx}px`);
+        meta = metaParts.length ? `<p class="preview-error-meta">${metaParts.join(' | ')}</p>` : '';
+    }
+
+    const adviceHtml = recommendations.length
+        ? `<div class="preview-advice-list">${recommendations.map(item => `<div class="preview-advice-item">${escapeHtml(item)}</div>`).join('')}</div>`
+        : '';
+
+    previewArea.innerHTML = `
+        <div class="preview-error-card">
+            <p class="preview-error-title">${title}</p>
+            ${meta}
+            ${adviceHtml}
+        </div>`;
+}
+
+function getDesignerPrinterConfig() {
+    const sel = document.getElementById('designer-printer-select');
+    const value = sel ? sel.value : '';
+    if (!value) {
+        return null;
+    }
+
+    return printerConfigs.find(p => p.id === value) || null;
+}
+
 async function previewTemplate() {
     const content = document.getElementById('tpl-content').value;
     const previewArea = document.getElementById('designer-preview');
     previewArea.innerHTML = '<p class="preview-status">正在通过云端引擎渲染预览...</p>';
-    
+
     try {
+        const maybeLayout = tryParseAtomLayout(content);
+        if (maybeLayout) {
+            const validate = await sdk.validateLayout(maybeLayout, { dpi: maybeLayout.dpi || 203 });
+            if (!validate || validate.success === false) {
+                renderLayoutAdvice(previewArea, validate || { message: '布局校验失败' });
+                return;
+            }
+
+            const preview = await sdk.previewLayout(maybeLayout, { dpi: maybeLayout.dpi || 203 });
+            if (!preview || preview.success === false || !preview.data) {
+                renderLayoutAdvice(previewArea, preview || { message: '布局预览失败' });
+                return;
+            }
+
+            const url = URL.createObjectURL(preview.data);
+            previewArea.innerHTML = `<img src="${url}" alt="Layout Preview">`;
+            return;
+        }
+
         const res = await secureFetch('/api/preview', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
@@ -1418,6 +1686,70 @@ async function previewTemplate() {
         previewArea.innerHTML = `<img src="${url}" alt="ZPL Preview">`;
     } catch (e) {
         previewArea.innerHTML = '<p class="preview-error">渲染预览失败: ' + e.message + '</p>';
+    }
+}
+
+async function validateTemplate() {
+    const content = document.getElementById('tpl-content').value;
+    const previewArea = document.getElementById('designer-preview');
+    const maybeLayout = tryParseAtomLayout(content);
+    if (!maybeLayout) {
+        previewArea.innerHTML = '<p class="preview-status">当前内容不是 AtomLayout JSON，布局校验已跳过。可继续使用 ZPL 预览或直接打印。</p>';
+        return;
+    }
+
+    previewArea.innerHTML = '<p class="preview-status">正在执行布局校验...</p>';
+    const result = await sdk.validateLayout(maybeLayout, { dpi: maybeLayout.dpi || 203 });
+    if (!result || result.success === false) {
+        renderLayoutAdvice(previewArea, result || { message: '布局校验失败' });
+        return;
+    }
+
+    previewArea.innerHTML = `
+        <div class="preview-error-card">
+            <p class="preview-error-title">布局校验通过</p>
+            <p class="preview-error-meta">输出尺寸 ${result.data.outputWidthPx}x${result.data.outputHeightPx}px @ ${result.data.targetDpi} DPI</p>
+        </div>`;
+}
+
+async function printTemplateToDevice() {
+    const content = document.getElementById('tpl-content').value;
+    const printer = getDesignerPrinterConfig();
+    if (!printer) {
+        showToast('请先选择目标打印机', 'warning');
+        return;
+    }
+
+    try {
+        const maybeLayout = tryParseAtomLayout(content);
+        let result;
+        if (maybeLayout) {
+            result = await sdk.printLayout(printer.address, maybeLayout, {
+                type: printer.type || 'tcp',
+                protocol: printer.protocol || 'ZPL',
+                dpi: maybeLayout.dpi || 203
+            });
+        } else {
+            result = await sdk.printTemplate(
+                printer.address,
+                content,
+                {},
+                printer.type || 'tcp',
+                printer.protocol || 'ZPL'
+            );
+        }
+
+        if (result && result.success) {
+            showToast('模板已发送到目标打印机');
+            return;
+        }
+
+        if (maybeLayout) {
+            renderLayoutAdvice(document.getElementById('designer-preview'), result || { message: '布局打印失败' });
+        }
+        showToast('打印失败: ' + ((result && result.message) || '未知错误'), 'error');
+    } catch (e) {
+        showToast('打印异常: ' + e.message, 'error');
     }
 }
 
@@ -1597,15 +1929,16 @@ async function recordHardwareEvent(id, name, type, status) {
 }
 
 // --- Debug & Maintenance ---
-async function testPrint(name, address, type) {
+async function testPrint(name, address, type, protocol = 'ZPL') {
     try {
         const res = await apiFetch('/api/maintenance/test-print', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({ targetName: name, address, type })
+            body: JSON.stringify({ targetName: name, address, type, protocol })
         });
-        if(res.ok) showToast('✅ 测试指令已发送至 ' + name);
-        else showToast('❌ 测试发送失败', 'error');
+        const json = await readObjectJson(res);
+        if(res.ok && json.success) showToast('✅ 测试指令已发送至 ' + name);
+        else showToast('❌ 测试发送失败: ' + ((json && json.message) || '未知错误'), 'error');
     } catch (e) {
         showToast('❌ 通信错误: ' + e.message, 'error');
     }
@@ -1650,13 +1983,7 @@ async function printPdfFile() {
 
 // --- Pro Maintenance (Expert Tab) ---
 async function loadPrintersToMaintSelect() {
-    const sel = document.getElementById('maint-printer-select');
-    if (!sel) return;
-    
-    sel.innerHTML = '<option value="">-- 选择诊断对象 --</option>';
-    printerConfigs.forEach(p => {
-        sel.innerHTML += `<option value="${p.id}">${p.name} (${p.address})</option>`;
-    });
+    populatePrinterSelect('maint-printer-select', { emptyLabel: '-- 选择诊断对象 --' });
 }
 
 async function inspectPrinter() {
@@ -1756,14 +2083,8 @@ async function fetchDeepDiagnostic() {
         });
         const json = await readObjectJson(res);
         if (json.success) {
-            statusEl.innerText = T('msg_diag_ready');
             const diag = json.data;
-            let html = `<div class="diag-card">`;
-            for (let key in diag) {
-                html += `<div class="diag-item"><b>${key}:</b><br><pre class="diag-pre">${diag[key]}</pre></div>`;
-            }
-            html += `</div>`;
-            finger.innerHTML = html;
+            renderDiagnosticCard(diag, statusEl, finger);
         } else {
             statusEl.innerText = T('msg_exec_fail', json.message);
         }

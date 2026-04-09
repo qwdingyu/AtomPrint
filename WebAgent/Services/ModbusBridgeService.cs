@@ -28,6 +28,7 @@ namespace ZL.Print.WebAgent.Services
         private readonly IServiceScopeFactory _scopeFactory;
         private readonly byte[] _registers = new byte[ModbusConstants.RegisterPoolSize * 2]; 
         private TcpListener? _server;
+        private const int RegisterCount = ModbusConstants.RegisterPoolSize;
         
         private const int Port = 502; 
         private const int RegControl = ModbusConstants.ControlTrigger - ModbusConstants.AddressBase;
@@ -129,7 +130,7 @@ namespace ZL.Print.WebAgent.Services
                 {
                     int regAddr = startAddress + i;
                     int index = (regAddr >= 40001) ? (regAddr - 40001) : regAddr;
-                    if (index >= 0 && index < 100)
+                    if (index >= 0 && index < RegisterCount)
                     {
                         response[9 + i * 2] = _registers[index * 2];
                         response[10 + i * 2] = _registers[index * 2 + 1];
@@ -146,7 +147,7 @@ namespace ZL.Print.WebAgent.Services
             
             lock (_registers)
             {
-                if (index >= 0 && index < 100)
+                if (index >= 0 && index < RegisterCount)
                 {
                     _registers[index * 2] = request[10];
                     _registers[index * 2 + 1] = request[11];
@@ -166,7 +167,7 @@ namespace ZL.Print.WebAgent.Services
                 for (int i = 0; i < count; i++)
                 {
                     int targetIdx = index + i;
-                    if (targetIdx >= 0 && targetIdx < 100)
+                    if (targetIdx >= 0 && targetIdx < RegisterCount)
                     {
                         _registers[targetIdx * 2] = request[13 + i * 2];
                         _registers[targetIdx * 2 + 1] = request[14 + i * 2];
@@ -240,10 +241,10 @@ namespace ZL.Print.WebAgent.Services
                     foreach (var m in mappings)
                     {
                         int index = m.RegisterAddress - 40001;
-                        if (index < 0 || index >= 100) continue;
+                        if (index < 0 || index >= RegisterCount) continue;
                         
                         // 提取寄存器中的原始字节
-                        byte[] bytes = new byte[Math.Min(m.Length * 2, (100 - index) * 2)];
+                        byte[] bytes = new byte[Math.Min(m.Length * 2, (RegisterCount - index) * 2)];
                         Array.Copy(_registers, index * 2, bytes, 0, bytes.Length);
                         
                         // 根据变量名注入数据 (VariableName 去掉可能存在的括號)

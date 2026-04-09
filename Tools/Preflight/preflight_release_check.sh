@@ -83,10 +83,59 @@ wait_ready() {
   return 1
 }
 
+is_port_in_use() {
+  local port="$1"
+  if command -v lsof >/dev/null 2>&1; then
+    lsof -n -iTCP:"${port}" -sTCP:LISTEN >/dev/null 2>&1
+    return $?
+  fi
+
+  if command -v ss >/dev/null 2>&1; then
+    ss -ltn | rg -q "[\\.:]${port}[[:space:]]"
+    return $?
+  fi
+
+  if command -v netstat >/dev/null 2>&1; then
+    netstat -an 2>/dev/null | rg -q "[\\.:]${port}[[:space:]].*(LISTEN|LISTENING)"
+    return $?
+  fi
+
+  return 1
+}
+
+pick_available_port() {
+  local start_port="$1"
+  local limit="${2:-40}"
+  local candidate="$start_port"
+  local i=0
+  while (( i < limit )); do
+    if ! is_port_in_use "$candidate"; then
+      echo "$candidate"
+      return 0
+    fi
+    candidate=$((candidate + 1))
+    i=$((i + 1))
+  done
+
+  return 1
+}
+
+build_project() {
+  local project_path="$1"
+  local log_path="$2"
+
+  if ! "${DOTNET_BIN}" build "${project_path}" --no-restore -v minimal >"${log_path}" 2>&1; then
+    "${DOTNET_BIN}" build "${project_path}" -p:RestoreIgnoreFailedSources=true -v minimal >"${log_path}" 2>&1
+  fi
+}
+
 echo "===> 1) Rebuild core projects"
-"${DOTNET_BIN}" build ZL.Print/ZL.Print.csproj -t:Rebuild -v minimal >/tmp/preflight_core_build.log 2>&1
-"${DOTNET_BIN}" build ZL.Print.Sentinel/ZL.Print.Sentinel.csproj -t:Rebuild -v minimal >/tmp/preflight_sentinel_build.log 2>&1
-"${DOTNET_BIN}" build WebAgent/ZL.Print.WebAgent.csproj -t:Rebuild -v minimal >/tmp/preflight_web_build.log 2>&1
+build_project "ZL.Print/ZL.Print.csproj" "/tmp/preflight_core_build.log"
+build_project "ZL.Print.Sentinel/ZL.Print.Sentinel.csproj" "/tmp/preflight_sentinel_build.log"
+build_project "WebAgent/ZL.Print.WebAgent.csproj" "/tmp/preflight_web_build.log"
+if [[ "$WITH_SIMULATOR" == "true" ]]; then
+  build_project "Tools/PrinterSimulator/PrinterSimulator.csproj" "/tmp/preflight_sim_build.log"
+fi
 echo "PASS: Rebuild completed."
 
 echo "===> 2) Fail-fast check (default production config should reject placeholder keys)"
@@ -105,7 +154,7 @@ echo "PASS: Fail-fast triggered (exit=$FAILFAST_CODE)."
 echo "===> 3) Start production-mode WebAgent with runtime secrets"
 if [[ "$WITH_SIMULATOR" == "true" ]]; then
   echo "Starting PrinterSimulator on port ${SIM_PORT}..."
-  "${DOTNET_BIN}" run --project Tools/PrinterSimulator/PrinterSimulator.csproj -- "$SIM_PORT" \
+  "${DOTNET_BIN}" run --project Tools/PrinterSimulator/PrinterSimulator.csproj --no-build -- "$SIM_PORT" \
     >/tmp/preflight_simulator.log 2>&1 &
   SIM_PID=$!
 fi
@@ -163,11 +212,37 @@ if [[ "$WITH_SIMULATOR" == "true" ]]; then
 fi
 
 if [[ "$RUN_SIMPLE_SMOKE" == "true" ]]; then
+  if is_port_in_use "${SIMPLE_SMOKE_PORT}"; then
+    resolved_port="$(pick_available_port "${SIMPLE_SMOKE_PORT}" 80 || true)"
+    if [[ -z "${resolved_port}" ]]; then
+      echo "FAIL: cannot find available port for SimpleAgent smoke from ${SIMPLE_SMOKE_PORT}."
+      exit 1
+    fi
+    echo "WARN: SimpleAgent smoke port ${SIMPLE_SMOKE_PORT} is in use, switched to ${resolved_port}."
+    SIMPLE_SMOKE_PORT="${resolved_port}"
+  fi
+
   echo "===> 6) SimpleAgent smoke verification"
   ATOMPRINT_SIMPLE_SMOKE_PORT="${SIMPLE_SMOKE_PORT}" \
   ATOMPRINT_SIMPLE_SMOKE_ALLOWED_ORIGIN="${SIMPLE_SMOKE_ALLOWED_ORIGIN}" \
     bash Tools/Preflight/simpleagent_smoke_check.sh
   echo "PASS: SimpleAgent smoke verification succeeded."
 fi
+
+echo "===> 7) Discovery -> register -> test-print smoke"
+bash Tools/StressTest/discovery_register_testprint_smoke_test.sh
+echo "PASS: Discovery smoke verification succeeded."
+
+echo "===> 8) Modbus / IoTrigger smoke"
+bash Tools/StressTest/modbus_iotrigger_smoke_test.sh
+echo "PASS: Modbus / IoTrigger smoke verification succeeded."
+
+echo "===> 9) Telemetry smoke"
+bash Tools/StressTest/telemetry_smoke_test.sh
+echo "PASS: Telemetry smoke verification succeeded."
+
+echo "===> 10) CloudBridge smoke"
+bash Tools/StressTest/cloudbridge_smoke_test.sh
+echo "PASS: CloudBridge smoke verification succeeded."
 
 echo "===> Preflight completed successfully."

@@ -160,7 +160,7 @@ namespace ZL.Print.WebAgent.Services
 
             var statusCounts = await db.PrintDispatchJobs.AsNoTracking()
                 .GroupBy(j => j.Status)
-                .Select(g => new { Status = g.Key, Count = g.Count() })\
+                .Select(g => new { Status = g.Key, Count = g.Count() })
                 .ToListAsync(ct);
 
             var countByStatus = statusCounts
@@ -171,7 +171,8 @@ namespace ZL.Print.WebAgent.Services
             var processingCount = GetCount(countByStatus, PrintDispatchStatus.Processing);
             var successCount = GetCount(countByStatus, PrintDispatchStatus.Success);
             var deadLetterCount = GetCount(countByStatus, PrintDispatchStatus.DeadLetter);
-            var totalCount = queuedCount + processingCount + successCount + deadLetterCount;
+            var expiredCount = GetCount(countByStatus, PrintDispatchStatus.Expired);
+            var totalCount = queuedCount + processingCount + successCount + deadLetterCount + expiredCount;
 
             var dueQueuedCount = await db.PrintDispatchJobs.AsNoTracking()
                 .CountAsync(
@@ -217,6 +218,7 @@ namespace ZL.Print.WebAgent.Services
                 Processing = processingCount,
                 Success = successCount,
                 DeadLetter = deadLetterCount,
+                Expired = expiredCount,
                 DueQueued = dueQueuedCount,
                 StaleProcessing = staleProcessingCount,
                 OldestQueuedAgeSeconds = GetAgeSeconds(oldestQueuedCreatedAtUtc, now),
@@ -332,41 +334,56 @@ namespace ZL.Print.WebAgent.Services
 
             await using var scope = _scopeFactory.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<PrintDbContext>();
-            var job = await db.PrintDispatchJobs.FirstOrDefaultAsync(j => j.Id == jobId, ct);
-            if (job == null)
-            {
-                return false;
-            }
-
-            if (!string.Equals(job.Status, PrintDispatchStatus.Queued, StringComparison.Ordinal))
-            {
-                return false;
-            }
-
             var now = DateTime.UtcNow;
-            if (job.NextAttemptAtUtc > now)
+
+            // 原子抢占：避免并发 worker 同时读取 Queued 并重复执行。
+            var claimed = await db.PrintDispatchJobs
+                .Where(j =>
+                    j.Id == jobId &&
+                    j.Status == PrintDispatchStatus.Queued &&
+                    j.NextAttemptAtUtc <= now &&
+                    (j.ExpiresAtUtc == null || j.ExpiresAtUtc > now))
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(j => j.Status, PrintDispatchStatus.Processing)
+                        .SetProperty(j => j.UpdatedAtUtc, now)
+                        .SetProperty(j => j.ProcessingStartedAtUtc, now),
+                    ct);
+
+            if (claimed == 0)
             {
-                return false;
-            }
-            
-            // 检查过期
-            if (job.ExpiresAtUtc != null && job.ExpiresAtUtc <= now)
-            {
-                await MarkExpiredAsync(jobId, ct);
+                // 如果是“到点但已过期”的任务，转为 Expired，防止反复被轮询命中。
+                var hasExpiredCandidate = await db.PrintDispatchJobs.AsNoTracking()
+                    .AnyAsync(
+                        j => j.Id == jobId &&
+                             j.Status == PrintDispatchStatus.Queued &&
+                             j.NextAttemptAtUtc <= now &&
+                             j.ExpiresAtUtc != null &&
+                             j.ExpiresAtUtc <= now,
+                        ct);
+                if (hasExpiredCandidate)
+                {
+                    await MarkExpiredAsync(jobId, ct);
+                }
+
                 return false;
             }
 
-            job.Status = PrintDispatchStatus.Processing;
-            job.UpdatedAtUtc = now;
-            job.ProcessingStartedAtUtc = now;
+            var claimedJob = await db.PrintDispatchJobs.AsNoTracking()
+                .FirstOrDefaultAsync(j => j.Id == jobId, ct);
+            if (claimedJob == null)
+            {
+                return true;
+            }
+
             await UpsertJobLogAsync(
                 db,
-                taskId: job.TaskId,
-                jobType: job.JobType,
-                address: job.Address,
-                payload: job.PayloadJson,
+                taskId: claimedJob.TaskId,
+                jobType: claimedJob.JobType,
+                address: claimedJob.Address,
+                payload: claimedJob.PayloadJson,
                 status: "Processing",
-                message: $"Attempt {job.AttemptCount + 1}/{job.MaxAttempts}");
+                message: $"Attempt {claimedJob.AttemptCount + 1}/{claimedJob.MaxAttempts}");
             await db.SaveChangesAsync(ct);
             return true;
         }
@@ -378,7 +395,14 @@ namespace ZL.Print.WebAgent.Services
             var job = await db.PrintDispatchJobs.FirstOrDefaultAsync(j => j.Id == jobId, ct);
             if (job == null) return;
 
-            job.Status = "Expired"; // 或者定义一个状态常量
+            if (string.Equals(job.Status, PrintDispatchStatus.Success, StringComparison.Ordinal) ||
+                string.Equals(job.Status, PrintDispatchStatus.DeadLetter, StringComparison.Ordinal) ||
+                string.Equals(job.Status, PrintDispatchStatus.Expired, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            job.Status = PrintDispatchStatus.Expired;
             job.CompletedAtUtc = DateTime.UtcNow;
             job.UpdatedAtUtc = DateTime.UtcNow;
             job.LastError = "Job expired before execution.";
@@ -401,6 +425,11 @@ namespace ZL.Print.WebAgent.Services
             var db = scope.ServiceProvider.GetRequiredService<PrintDbContext>();
             var job = await db.PrintDispatchJobs.FirstOrDefaultAsync(j => j.Id == jobId, ct);
             if (job == null)
+            {
+                return;
+            }
+
+            if (!string.Equals(job.Status, PrintDispatchStatus.Processing, StringComparison.Ordinal))
             {
                 return;
             }
@@ -430,6 +459,17 @@ namespace ZL.Print.WebAgent.Services
             if (job == null)
             {
                 return new DispatchFailureResult(true, 0, DateTime.UtcNow);
+            }
+
+            if (!string.Equals(job.Status, PrintDispatchStatus.Processing, StringComparison.Ordinal))
+            {
+                var terminal = string.Equals(job.Status, PrintDispatchStatus.Success, StringComparison.Ordinal) ||
+                               string.Equals(job.Status, PrintDispatchStatus.DeadLetter, StringComparison.Ordinal) ||
+                               string.Equals(job.Status, PrintDispatchStatus.Expired, StringComparison.Ordinal);
+                return new DispatchFailureResult(
+                    terminal,
+                    job.AttemptCount,
+                    job.NextAttemptAtUtc);
             }
 
             job.AttemptCount += 1;
@@ -484,6 +524,17 @@ namespace ZL.Print.WebAgent.Services
                 return new DispatchFailureResult(true, 0, DateTime.UtcNow);
             }
 
+            if (!string.Equals(job.Status, PrintDispatchStatus.Processing, StringComparison.Ordinal))
+            {
+                var terminal = string.Equals(job.Status, PrintDispatchStatus.Success, StringComparison.Ordinal) ||
+                               string.Equals(job.Status, PrintDispatchStatus.DeadLetter, StringComparison.Ordinal) ||
+                               string.Equals(job.Status, PrintDispatchStatus.Expired, StringComparison.Ordinal);
+                return new DispatchFailureResult(
+                    terminal,
+                    job.AttemptCount,
+                    job.NextAttemptAtUtc);
+            }
+
             job.AttemptCount += 1;
             job.LastError = string.IsNullOrWhiteSpace(error) ? "Unknown non-retryable dispatch error." : error.Trim();
             job.UpdatedAtUtc = DateTime.UtcNow;
@@ -522,6 +573,24 @@ namespace ZL.Print.WebAgent.Services
             var now = DateTime.UtcNow;
             foreach (var job in staleJobs)
             {
+                if (job.ExpiresAtUtc != null && job.ExpiresAtUtc <= now)
+                {
+                    job.Status = PrintDispatchStatus.Expired;
+                    job.CompletedAtUtc = now;
+                    job.ProcessingStartedAtUtc = null;
+                    job.UpdatedAtUtc = now;
+                    job.LastError = "Recovered stale processing as expired.";
+                    await UpsertJobLogAsync(
+                        db,
+                        taskId: job.TaskId,
+                        jobType: job.JobType,
+                        address: job.Address,
+                        payload: job.PayloadJson,
+                        status: "Expired",
+                        message: "Recovered stale processing as expired.");
+                    continue;
+                }
+
                 // 从 Processing 回收为 Queued，确保任务可被重新调度。
                 job.Status = PrintDispatchStatus.Queued;
                 job.NextAttemptAtUtc = now;
@@ -718,6 +787,7 @@ namespace ZL.Print.WebAgent.Services
         public int Processing { get; set; }
         public int Success { get; set; }
         public int DeadLetter { get; set; }
+        public int Expired { get; set; }
         public int DueQueued { get; set; }
         public int StaleProcessing { get; set; }
         public long? OldestQueuedAgeSeconds { get; set; }

@@ -16,6 +16,9 @@ namespace ZL.Print.Contracts
         
         /// <summary>连接类型 (tcp/usb/serial)</summary>
         public string Type { get; set; } = string.Empty;
+
+        /// <summary>建议协议（ZPL/TSPL/ESC/POS）</summary>
+        public string Protocol { get; set; } = string.Empty;
     }
 
     /// <summary>

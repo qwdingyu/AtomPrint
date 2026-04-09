@@ -386,6 +386,18 @@
                   placeholder="ZPL/TSPL..."
                 ></textarea>
                 <div class="action-row mt-1">
+                  <div class="designer-target-group">
+                    <label for="designer-printer-select">目标打印机</label>
+                    <select id="designer-printer-select"></select>
+                  </div>
+                </div>
+                <div class="action-row mt-1">
+                  <button
+                    data-action="validate-template"
+                    class="btn btn-outline flex-1"
+                  >
+                    校验布局
+                  </button>
                   <button
                     data-action="preview-template"
                     class="btn btn-outline flex-1"
@@ -394,8 +406,14 @@
                     渲染预览
                   </button>
                   <button
+                    data-action="print-template"
+                    class="btn btn-primary flex-1"
+                  >
+                    打印到设备
+                  </button>
+                  <button
                     data-action="save-template"
-                    class="btn btn-primary flex-2"
+                    class="btn btn-primary flex-1"
                     data-i18n="btn_save_plan"
                   >
                     保存方案
@@ -612,6 +630,32 @@
 
         <!-- 数字审计 (Audit) -->
         <div id="tab-monitor" class="tab-content">
+          <div class="row mb-2">
+            <div class="col-4">
+              <div class="card">
+                <div class="card-title">作业趋势摘要</div>
+                <div id="analysis-daily-summary" class="analysis-summary-card">
+                  <p class="placeholder-note">加载中...</p>
+                </div>
+              </div>
+            </div>
+            <div class="col-4">
+              <div class="card">
+                <div class="card-title">错误热点</div>
+                <div id="analysis-error-summary" class="analysis-summary-card">
+                  <p class="placeholder-note">加载中...</p>
+                </div>
+              </div>
+            </div>
+            <div class="col-4">
+              <div class="card">
+                <div class="card-title">性能概览</div>
+                <div id="analysis-perf-summary" class="analysis-summary-card">
+                  <p class="placeholder-note">加载中...</p>
+                </div>
+              </div>
+            </div>
+          </div>
           <div class="card">
             <div class="card-title" data-i18n="card_print_logs">
               生产审计日志
@@ -817,6 +861,16 @@
                   <p class="placeholder-note">
                     请选择打印机以加载指纹信息
                   </p>
+                </div>
+                <hr class="hr-soft-sm" />
+                <div class="card-title">Sentinel 能力概览</div>
+                <div id="maint-sentinel-meta" class="text-sm">
+                  <p class="placeholder-note">加载 Sentinel 能力与硬件指纹中...</p>
+                </div>
+                <hr class="hr-soft-sm" />
+                <div class="card-title">集成状态</div>
+                <div id="maint-integration-meta" class="text-sm">
+                  <p class="placeholder-note">加载 Telemetry / CloudBridge 状态中...</p>
                 </div>
               </div>
             </div>

@@ -144,7 +144,31 @@ class AtomPrint {
         });
     }
 
-    async getStatus(address, type = 'tcp', protocol = 'ZPL') {
+    async getStatus(taskIdOrAddress, type = 'tcp', protocol = 'ZPL') {
+        const value = (taskIdOrAddress || '').toString().trim();
+        if (!value) {
+            return {
+                success: false,
+                statusCode: 400,
+                message: 'taskId/address is required',
+                errorCode: 'INPUT_REQUIRED'
+            };
+        }
+
+        // Backward-compatible behavior:
+        // - If input looks like a host/path, query printer status.
+        // - Otherwise, query print job status by taskId.
+        const looksLikeAddress = /[:/\\]/.test(value);
+        if (looksLikeAddress) {
+            return this._request('GET', '/api/print/status', {
+                query: { address: value, type, protocolType: protocol }
+            });
+        }
+
+        return this._request('GET', `/api/print/status/${encodeURIComponent(value)}`);
+    }
+
+    async queryPrinterStatus(address, type = 'tcp', protocol = 'ZPL') {
         return this._request('GET', '/api/print/status', {
             query: { address, type, protocolType: protocol }
         });
@@ -167,7 +191,7 @@ class AtomPrint {
 
             const payload = resp.data || {};
             const status = (payload.status || payload.Status || '').toString();
-            if (status === 'Success' || status === 'DeadLetter' || status === 'Error') {
+            if (status === 'Success' || status === 'DeadLetter' || status === 'Error' || status === 'Expired') {
                 return resp;
             }
 
@@ -183,12 +207,22 @@ class AtomPrint {
     }
 
     async smartPrint(templateName, data, printerId = null) {
+        if (await this._isSimpleAgentRuntime()) {
+            return this._unsupportedForSimple('smartPrint');
+        }
         return this._request('POST', '/api/template/print', {
             body: { templateName, data, printerId }
         });
     }
 
     async printLayout(address, layout, options = {}) {
+        if (await this._isSimpleAgentRuntime()) {
+            return this._unsupportedForSimple('printLayout');
+        }
+        const validation = await this.validateLayout(layout, options);
+        if (!validation || validation.success === false) {
+            return validation;
+        }
         return this._request('POST', '/api/layout/print', {
             body: {
                 taskId: options.taskId || this._generateUUID(),
@@ -202,7 +236,27 @@ class AtomPrint {
         });
     }
 
-    async previewLayout(layout) {
+    async validateLayout(layout, options = {}) {
+        if (await this._isSimpleAgentRuntime()) {
+            return this._unsupportedForSimple('validateLayout');
+        }
+        const payload = Object.assign({}, layout || {});
+        if (options && options.dpi && !payload.dpi) {
+            payload.dpi = options.dpi;
+        }
+        return this._request('POST', '/api/layout/validate', {
+            body: payload
+        });
+    }
+
+    async previewLayout(layout, options = {}) {
+        if (await this._isSimpleAgentRuntime()) {
+            return this._unsupportedForSimple('previewLayout');
+        }
+        const validation = await this.validateLayout(layout, options);
+        if (!validation || validation.success === false) {
+            return validation;
+        }
         return this._request('POST', '/api/layout/preview', {
             body: layout,
             responseType: 'blob'
@@ -210,18 +264,30 @@ class AtomPrint {
     }
 
     async discover() {
+        if (await this._isSimpleAgentRuntime()) {
+            return this._unsupportedForSimple('discover');
+        }
         return this._request('GET', '/api/discovery/printers');
     }
 
     async authMe() {
+        if (await this._isSimpleAgentRuntime()) {
+            return this._unsupportedForSimple('authMe');
+        }
         return this._request('GET', '/api/auth/me');
     }
 
     async getPool() {
+        if (await this._isSimpleAgentRuntime()) {
+            return this._unsupportedForSimple('getPool');
+        }
         return this._request('GET', '/api/monitoring/pool');
     }
 
     async getPrintersStatus() {
+        if (await this._isSimpleAgentRuntime()) {
+            return this._unsupportedForSimple('getPrintersStatus');
+        }
         return this._request('GET', '/api/monitoring/printers-status');
     }
 
@@ -259,11 +325,14 @@ class AtomPrint {
             if (responseType === 'blob') {
                 const body = await response.blob();
                 if (!response.ok) {
+                    const parsedError = await this._safeParseBlobJson(body);
                     return {
                         success: false,
                         statusCode: response.status,
-                        message: `HTTP ${response.status}`,
-                        error: await this._safeReadText(body)
+                        message: parsedError && parsedError.message ? parsedError.message : `HTTP ${response.status}`,
+                        errorCode: parsedError && parsedError.errorCode ? parsedError.errorCode : '',
+                        data: parsedError && parsedError.data ? parsedError.data : parsedError,
+                        error: parsedError ? '' : await this._safeReadText(body)
                     };
                 }
                 return { success: true, statusCode: response.status, data: body };
@@ -275,7 +344,8 @@ class AtomPrint {
                     success: false,
                     statusCode: response.status,
                     message: parsed && parsed.message ? parsed.message : `HTTP ${response.status}`,
-                    data: parsed
+                    errorCode: parsed && parsed.errorCode ? parsed.errorCode : '',
+                    data: parsed && parsed.data !== undefined ? parsed.data : parsed
                 };
             }
 
@@ -325,6 +395,16 @@ class AtomPrint {
         }
     }
 
+    async _safeParseBlobJson(blob) {
+        try {
+            const text = await blob.text();
+            if (!text) return null;
+            return JSON.parse(text);
+        } catch {
+            return null;
+        }
+    }
+
     _resolveDispatchMode(options = {}) {
         const local = (options.dispatchMode || '').trim().toLowerCase();
         if (local === 'queued' || local === 'inline') {
@@ -349,6 +429,42 @@ class AtomPrint {
     _normalizePartitionKey(partitionKey) {
         const value = (partitionKey || '').trim();
         return value;
+    }
+
+    async _getCapabilitiesCached() {
+        if (this._capabilitiesCache !== undefined) {
+            return this._capabilitiesCache;
+        }
+
+        try {
+            const caps = await this._request('GET', '/api/capabilities', { timeoutMs: 3000 });
+            this._capabilitiesCache = caps;
+            return caps;
+        } catch {
+            this._capabilitiesCache = null;
+            return null;
+        }
+    }
+
+    async _isSimpleAgentRuntime() {
+        const caps = await this._getCapabilitiesCached();
+        const data = caps && caps.data ? caps.data : null;
+        if (!data) {
+            return false;
+        }
+
+        const edition = (data.edition || '').toString().toLowerCase();
+        const agent = (data.agent || '').toString().toLowerCase();
+        return edition === 'standard' || agent === 'simpleagent';
+    }
+
+    _unsupportedForSimple(methodName) {
+        return {
+            success: false,
+            statusCode: 400,
+            errorCode: 'UNSUPPORTED_IN_SIMPLEAGENT',
+            message: `${methodName} is not supported in SimpleAgent (Standard Edition).`
+        };
     }
 
     _generateUUID() {

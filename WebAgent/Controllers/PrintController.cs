@@ -287,6 +287,14 @@ namespace ZL.Print.WebAgent.Controllers
         }
 
         [AuthorizeApiKey]
+        [HttpGet("status/{taskId}")]
+        public Task<IActionResult> GetStatusByTaskId(string taskId)
+        {
+            // 兼容 SDK 的 /api/print/status/{taskId} 约定，复用统一任务查询实现。
+            return GetDispatchJob(taskId);
+        }
+
+        [AuthorizeApiKey]
         [HttpGet("status")]
         public async Task<IActionResult> GetStatus([FromQuery] string? type, [FromQuery] string address, [FromQuery] string? protocolType)
         {

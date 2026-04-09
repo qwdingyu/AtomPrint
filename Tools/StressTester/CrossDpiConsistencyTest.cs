@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using SkiaSharp;
+using ZXing;
+using ZXing.Common;
 using ZL.Print.WebAgent.Models.Layout;
 using ZL.Print.WebAgent.Services.Layout;
 using ZL.Print.WebAgent.Services.Layout.Calibration;
@@ -35,6 +38,9 @@ namespace ZL.Print.Tools.StressTester
             await TestQrCodeDimensions();
             await TestMicroLabelPrecision();
             await TestLargeLabelConsistency();
+            await TestComplexCompositeFormats();
+            await TestBarcodeBoundaryAudit();
+            await TestReadabilityGate();
 
             Console.WriteLine("\n╔══════════════════════════════════════════════════════════════════════╗");
             Console.WriteLine("║                    所有测试完成 ✓                                   ║");
@@ -108,6 +114,230 @@ namespace ZL.Print.Tools.StressTester
                 {
                     Console.WriteLine($"  ✅ 跨 DPI 一致性通过");
                 }
+            }
+
+            Console.WriteLine();
+        }
+
+        /// <summary>
+        /// 测试 8: 可读性门禁（Fail-Fast）验证
+        /// 低 DPI + 小码应被拒绝，高 DPI 充足尺寸应放行。
+        /// </summary>
+        private async Task TestReadabilityGate()
+        {
+            Console.WriteLine("【测试 8】可读性门禁测试");
+            Console.WriteLine("──────────────────────────────────────────────────────────────────────");
+
+            var riskyLayout = new AtomLayoutModel
+            {
+                Width = 15f,
+                Height = 10f,
+                Unit = "mm",
+                Elements = new List<LayoutElement>
+                {
+                    new LayoutElement
+                    {
+                        Type = "barcode",
+                        BarcodeType = "CODE_128",
+                        X = 1f,
+                        Y = 3f,
+                        Width = 13f,
+                        Height = 5f,
+                        Content = "12345"
+                    }
+                }
+            };
+
+            var strict203 = RenderOptions.ForDpi(203, RenderMode.BarcodeOptimized);
+            strict203.FailOnReadabilityRisk = true;
+            strict203.EnforceReadabilityGate = true;
+
+            bool rejected = false;
+            try
+            {
+                using var _ = _renderService.RenderToBitmap(riskyLayout, 203, null, strict203);
+            }
+            catch (RenderReadabilityException ex) when (ex.ErrorCode == "RENDER_1D_TOO_DENSE")
+            {
+                rejected = true;
+                Console.WriteLine($"  ✅ 203 DPI 正确拒绝不可读小码: {ex.ErrorCode}");
+            }
+
+            if (!rejected)
+            {
+                throw new InvalidOperationException("203 DPI 小码未触发可读性门禁拒绝。");
+            }
+
+            var riskyQrLayout = new AtomLayoutModel
+            {
+                Width = 20f,
+                Height = 20f,
+                Unit = "mm",
+                Elements = new List<LayoutElement>
+                {
+                    new LayoutElement
+                    {
+                        Type = "qrcode",
+                        X = 2f,
+                        Y = 2f,
+                        Width = 6f,
+                        Height = 6f,
+                        Content = "https://atomprint.example/readability/qr-risk"
+                    }
+                }
+            };
+
+            bool qrRejected = false;
+            try
+            {
+                using var _ = _renderService.RenderToBitmap(riskyQrLayout, 203, null, strict203);
+            }
+            catch (RenderReadabilityException ex) when (
+                ex.ErrorCode == "RENDER_QR_TOO_DENSE" ||
+                ex.ErrorCode == "RENDER_2D_TOO_DENSE")
+            {
+                qrRejected = true;
+                Console.WriteLine($"  ✅ 203 DPI 正确拒绝不可读 QR: {ex.ErrorCode}");
+            }
+
+            if (!qrRejected)
+            {
+                throw new InvalidOperationException("203 DPI 小尺寸 QR 未触发可读性门禁拒绝。");
+            }
+
+            var safe600 = RenderOptions.ForDpi(600, RenderMode.BarcodeOptimized);
+            safe600.FailOnReadabilityRisk = true;
+            safe600.EnforceReadabilityGate = true;
+
+            using (var bmp = _renderService.RenderToBitmap(riskyLayout, 600, null, safe600))
+            {
+                if (bmp.Width <= 0 || bmp.Height <= 0)
+                {
+                    throw new InvalidOperationException("600 DPI 可读场景渲染失败。");
+                }
+            }
+
+            Console.WriteLine("  ✅ 600 DPI 可读场景通过门禁");
+            Console.WriteLine();
+        }
+
+        /// <summary>
+        /// 测试 6: 条码边界像素审计
+        /// 验证条码/二维码是否越过元素边界（遮盖/残缺问题的回归拦截）
+        /// </summary>
+        private async Task TestBarcodeBoundaryAudit()
+        {
+            Console.WriteLine("【测试 6】条码边界像素审计");
+            Console.WriteLine("──────────────────────────────────────────────────────────────────────");
+
+            int[] dpiValues = { 203, 300, 600 };
+            string rootDir = Path.Combine("Tools", "StressTester", "TestOutput", "BoundaryAudit");
+            string outputDir = Path.Combine(rootDir, "Single");
+            string sampleDir = Path.Combine(outputDir, "Samples");
+            if (Directory.Exists(outputDir))
+            {
+                Directory.Delete(outputDir, recursive: true);
+            }
+            Directory.CreateDirectory(outputDir);
+            Directory.CreateDirectory(sampleDir);
+
+            var cases = new[]
+            {
+                (name: "1D-Long-Compact", type: "barcode", content: "LOT-2024-001234567890123456", layoutW: 60f, layoutH: 25f, x: 5f, y: 5f, w: 36f, h: 12f, expectedFormats: new[] { BarcodeFormat.CODE_128 }, minReadableDpi: 600),
+                (name: "1D-Micro", type: "barcode", content: "12345", layoutW: 15f, layoutH: 10f, x: 1f, y: 3f, w: 13f, h: 5f, expectedFormats: new[] { BarcodeFormat.CODE_128 }, minReadableDpi: 600),
+                (name: "QR-Compact", type: "qrcode", content: "https://atom.ink/verify/ABC123XYZ", layoutW: 30f, layoutH: 30f, x: 5f, y: 5f, w: 15f, h: 15f, expectedFormats: new[] { BarcodeFormat.QR_CODE }, minReadableDpi: 203),
+                (name: "DM-Compact", type: "datamatrix", content: "DM-TEST-123456789", layoutW: 30f, layoutH: 20f, x: 4f, y: 3f, w: 12f, h: 12f, expectedFormats: new[] { BarcodeFormat.DATA_MATRIX }, minReadableDpi: 600),
+            };
+
+            bool hasFailure = false;
+
+            foreach (var testCase in cases)
+            {
+                Console.WriteLine($"\n▶ 审计用例: {testCase.name} ({testCase.type})");
+
+                var layout = new AtomLayoutModel
+                {
+                    Width = testCase.layoutW,
+                    Height = testCase.layoutH,
+                    Unit = "mm",
+                    Elements = new List<LayoutElement>
+                    {
+                        new LayoutElement
+                        {
+                            Type = testCase.type,
+                            X = testCase.x,
+                            Y = testCase.y,
+                            Width = testCase.w,
+                            Height = testCase.h,
+                            Content = testCase.content
+                        }
+                    }
+                };
+
+                foreach (int dpi in dpiValues)
+                {
+                    var options = RenderOptions.ForDpi(dpi, RenderMode.BarcodeOptimized);
+                    options.MinBarcodeModuleWidthPx = 2;
+                    options.EnforceReadabilityGate = false;
+
+                    using var bitmap = _renderService.RenderToBitmap(layout, dpi, null, options);
+                    var result = AuditElementBoundaryPixels(bitmap, layout, layout.Elements[0], dpi);
+                    string sampleFile = Path.Combine(sampleDir, $"{testCase.name}_{dpi}.png");
+                    SaveBitmap(bitmap, sampleFile);
+                    var decode = TryDecodeBitmap(bitmap, testCase.expectedFormats);
+
+                    Console.WriteLine($"  DPI {dpi}: 边界外深色像素={result.OutsideDarkPixels}, 边界内深色像素={result.InsideDarkPixels}");
+
+                    if (result.OutsideDarkPixels > 0)
+                    {
+                        hasFailure = true;
+                        string failFile = Path.Combine(outputDir, $"{testCase.name}_{dpi}_overflow.png");
+                        SaveBitmap(bitmap, failFile);
+                        Console.WriteLine($"  ❌ 越界绘制: {result.OutsideDarkPixels}px，已保存诊断图: {failFile}");
+                    }
+                    else
+                    {
+                        Console.WriteLine("  ✅ 未发现越界绘制");
+                    }
+
+                    if (!decode.Success)
+                    {
+                        if (dpi < testCase.minReadableDpi)
+                        {
+                            Console.WriteLine($"  ✅ 解码失败符合预期（低于最小可读 DPI {testCase.minReadableDpi}）");
+                        }
+                        else
+                        {
+                            hasFailure = true;
+                            string failFile = Path.Combine(outputDir, $"{testCase.name}_{dpi}_decode_fail.png");
+                            SaveBitmap(bitmap, failFile);
+                            Console.WriteLine($"  ❌ 解码失败，已保存诊断图: {failFile}");
+                        }
+                    }
+                    else if (!string.Equals(decode.Text, testCase.content, StringComparison.Ordinal))
+                    {
+                        if (dpi < testCase.minReadableDpi)
+                        {
+                            Console.WriteLine($"  ✅ 内容偏差符合预期（低于最小可读 DPI {testCase.minReadableDpi}）");
+                        }
+                        else
+                        {
+                            hasFailure = true;
+                            string failFile = Path.Combine(outputDir, $"{testCase.name}_{dpi}_decode_mismatch.png");
+                            SaveBitmap(bitmap, failFile);
+                            Console.WriteLine($"  ❌ 解码内容不一致: 期望='{testCase.content}' 实际='{decode.Text}'，已保存诊断图: {failFile}");
+                        }
+                    }
+                    else
+                    {
+                        Console.WriteLine($"  ✅ 解码回读一致 ({decode.Format})");
+                    }
+                }
+            }
+
+            if (hasFailure)
+            {
+                throw new InvalidOperationException("条码边界像素审计失败：检测到越界绘制或解码异常。");
             }
 
             Console.WriteLine();
@@ -388,12 +618,327 @@ namespace ZL.Print.Tools.StressTester
             Console.WriteLine();
         }
 
+        /// <summary>
+        /// 测试 7: 复杂组合格式测试
+        /// 在同一标签中混合多个码制和文本，验证复杂排版下的可读性与稳定性。
+        /// </summary>
+        private async Task TestComplexCompositeFormats()
+        {
+            Console.WriteLine("【测试 7】复杂组合格式测试");
+            Console.WriteLine("──────────────────────────────────────────────────────────────────────");
+
+            int[] dpiValues = { 203, 300, 600 };
+            string outputDir = Path.Combine("Tools", "StressTester", "TestOutput", "BoundaryAudit", "Complex");
+            if (Directory.Exists(outputDir))
+            {
+                Directory.Delete(outputDir, recursive: true);
+            }
+            Directory.CreateDirectory(outputDir);
+
+            var scenarios = new[]
+            {
+                new
+                {
+                    Name = "Composite-A",
+                    Layout = new AtomLayoutModel
+                    {
+                        Width = 100,
+                        Height = 70,
+                        Unit = "mm",
+                        Elements = new List<LayoutElement>
+                        {
+                            new LayoutElement { Type = "rect", X = 1, Y = 1, Width = 98, Height = 68, LineWeight = 1 },
+                            new LayoutElement { Type = "text", X = 3, Y = 3, Content = "COMPOSITE TEST A", FontSize = 12, FontWeight = "bold" },
+                            new LayoutElement { Type = "barcode", X = 4, Y = 10, Width = 92, Height = 14, Content = "ORD-2026-04-09-ALPHA-000123" },
+                            new LayoutElement { Type = "qrcode", X = 4, Y = 28, Width = 24, Height = 24, Content = "https://atomprint.example/order/000123" },
+                            new LayoutElement { Type = "datamatrix", X = 34, Y = 28, Width = 20, Height = 20, Content = "DM-A-000123-LOTX9" },
+                            new LayoutElement { Type = "barcode", X = 58, Y = 30, Width = 38, Height = 12, Content = "SN-AX92-7777" },
+                            new LayoutElement { Type = "text", X = 58, Y = 45, Content = "SN-AX92-7777", FontSize = 10 }
+                        }
+                    },
+                    Targets = new (string Name, float X, float Y, float W, float H, string Content, BarcodeFormat[] Formats, int MinReadableDpi)[]
+                    {
+                        ("A-Top1D", 4, 10, 92, 14, "ORD-2026-04-09-ALPHA-000123", new[] { BarcodeFormat.CODE_128 }, 203),
+                        ("A-QR", 4, 28, 24, 24, "https://atomprint.example/order/000123", new[] { BarcodeFormat.QR_CODE }, 203),
+                        ("A-DM", 34, 28, 20, 20, "DM-A-000123-LOTX9", new[] { BarcodeFormat.DATA_MATRIX }, 203),
+                        ("A-Bottom1D", 58, 30, 38, 12, "SN-AX92-7777", new[] { BarcodeFormat.CODE_128 }, 300)
+                    }
+                },
+                new
+                {
+                    Name = "Composite-B-Compact",
+                    Layout = new AtomLayoutModel
+                    {
+                        Width = 60,
+                        Height = 40,
+                        Unit = "mm",
+                        Elements = new List<LayoutElement>
+                        {
+                            new LayoutElement { Type = "rect", X = 1, Y = 1, Width = 58, Height = 38, LineWeight = 1 },
+                            new LayoutElement { Type = "text", X = 2, Y = 2, Content = "MIX-B", FontSize = 10, FontWeight = "bold" },
+                            new LayoutElement { Type = "barcode", X = 2, Y = 9, Width = 56, Height = 9, Content = "B-PO-778899-XYZ" },
+                            new LayoutElement { Type = "qrcode", X = 2, Y = 20, Width = 14, Height = 14, Content = "https://atomprint.example/b/778899" },
+                            new LayoutElement { Type = "datamatrix", X = 18, Y = 20, Width = 14, Height = 14, Content = "DM-B-778899" },
+                            new LayoutElement { Type = "barcode", X = 34, Y = 21, Width = 24, Height = 10, Content = "ID-B7788" }
+                        }
+                    },
+                    Targets = new (string Name, float X, float Y, float W, float H, string Content, BarcodeFormat[] Formats, int MinReadableDpi)[]
+                    {
+                        ("B-Top1D", 2, 9, 56, 9, "B-PO-778899-XYZ", new[] { BarcodeFormat.CODE_128 }, 203),
+                        ("B-QR", 2, 20, 14, 14, "https://atomprint.example/b/778899", new[] { BarcodeFormat.QR_CODE }, 203),
+                        ("B-DM", 18, 20, 14, 14, "DM-B-778899", new[] { BarcodeFormat.DATA_MATRIX }, 203),
+                        ("B-Bottom1D", 34, 21, 24, 10, "ID-B7788", new[] { BarcodeFormat.CODE_128 }, 300)
+                    }
+                }
+            };
+
+            bool hasFailure = false;
+
+            foreach (var scenario in scenarios)
+            {
+                Console.WriteLine($"\n▶ 场景: {scenario.Name}");
+                foreach (int dpi in dpiValues)
+                {
+                    var options = RenderOptions.ForDpi(dpi, RenderMode.BarcodeOptimized);
+                    options.MinBarcodeModuleWidthPx = 2;
+                    options.EnforceReadabilityGate = false;
+                    using var bitmap = _renderService.RenderToBitmap(scenario.Layout, dpi, null, options);
+                    string pngFile = Path.Combine(outputDir, $"{scenario.Name}_{dpi}.png");
+                    SaveBitmap(bitmap, pngFile);
+
+                    Console.WriteLine($"  DPI {dpi}: 已生成样本 {pngFile}");
+
+                    foreach (var target in scenario.Targets)
+                    {
+                        var decode = TryDecodeElementRegion(bitmap, scenario.Layout, target.X, target.Y, target.W, target.H, dpi, target.Formats);
+                        if (!decode.Success)
+                        {
+                            if (dpi < target.MinReadableDpi)
+                            {
+                                Console.WriteLine($"  ⚠️  {target.Name} 解码失败（可接受，低于目标可读 DPI {target.MinReadableDpi}）");
+                            }
+                            else
+                            {
+                                hasFailure = true;
+                                Console.WriteLine($"  ❌ {target.Name} 解码失败");
+                            }
+                            continue;
+                        }
+
+                        if (!string.Equals(decode.Text, target.Content, StringComparison.Ordinal))
+                        {
+                            if (dpi < target.MinReadableDpi)
+                            {
+                                Console.WriteLine($"  ⚠️  {target.Name} 内容不一致（可接受，低于目标可读 DPI {target.MinReadableDpi}）");
+                            }
+                            else
+                            {
+                                hasFailure = true;
+                                Console.WriteLine($"  ❌ {target.Name} 内容不一致: 期望='{target.Content}' 实际='{decode.Text}'");
+                            }
+                            continue;
+                        }
+
+                        Console.WriteLine($"  ✅ {target.Name} 回读一致 ({decode.Format})");
+                    }
+                }
+            }
+
+            if (hasFailure)
+            {
+                throw new InvalidOperationException("复杂组合格式测试失败：存在组合场景解码异常。");
+            }
+
+            Console.WriteLine();
+        }
+
         private static float CalculateStdDev(List<float> values)
         {
             if (values.Count < 2) return 0;
             float avg = values.Average();
             float sumSquares = values.Sum(v => (v - avg) * (v - avg));
             return (float)Math.Sqrt(sumSquares / (values.Count - 1));
+        }
+
+        private static (int OutsideDarkPixels, int InsideDarkPixels) AuditElementBoundaryPixels(
+            SKBitmap bitmap,
+            AtomLayoutModel layout,
+            LayoutElement element,
+            int dpi)
+        {
+            float scale = layout.Unit?.ToLower() switch
+            {
+                "mm" => dpi / 25.4f,
+                "inch" => dpi,
+                "px" => 1.0f,
+                "pt" => dpi / 72.0f,
+                _ => dpi / 25.4f
+            };
+
+            int left = (int)Math.Round(element.X * scale);
+            int top = (int)Math.Round(element.Y * scale);
+            int width = Math.Max(1, (int)Math.Round(element.Width * scale));
+            int height = Math.Max(1, (int)Math.Round(element.Height * scale));
+
+            int right = left + width;
+            int bottom = top + height;
+
+            int outsideDarkPixels = 0;
+            int insideDarkPixels = 0;
+
+            for (int y = 0; y < bitmap.Height; y++)
+            {
+                for (int x = 0; x < bitmap.Width; x++)
+                {
+                    var pixel = bitmap.GetPixel(x, y);
+                    bool isDark = pixel.Red < 30 && pixel.Green < 30 && pixel.Blue < 30;
+                    if (!isDark) continue;
+
+                    bool inside = x >= left && x < right && y >= top && y < bottom;
+                    if (inside)
+                    {
+                        insideDarkPixels++;
+                    }
+                    else
+                    {
+                        outsideDarkPixels++;
+                    }
+                }
+            }
+
+            return (outsideDarkPixels, insideDarkPixels);
+        }
+
+        private static void SaveBitmap(SKBitmap bitmap, string filePath)
+        {
+            using var image = SKImage.FromBitmap(bitmap);
+            using var data = image.Encode(SKEncodedImageFormat.Png, 100);
+            using var fs = File.Open(filePath, FileMode.Create, FileAccess.Write, FileShare.None);
+            data.SaveTo(fs);
+        }
+
+        private static (bool Success, string? Text, BarcodeFormat? Format) TryDecodeBitmap(
+            SKBitmap bitmap,
+            BarcodeFormat[] expectedFormats)
+        {
+            if (bitmap.Width <= 0 || bitmap.Height <= 0)
+            {
+                return (false, null, null);
+            }
+
+            // 主路径：整图解码（当前审计用例每张图仅含一个码元）
+            var direct = DecodeWithReader(bitmap, expectedFormats);
+            if (direct.Success)
+            {
+                return direct;
+            }
+
+            // 兜底路径：去掉白边再次解码，提升微型条码回读稳定性
+            int trim = Math.Max(2, Math.Min(bitmap.Width, bitmap.Height) / 20);
+            int x = trim;
+            int y = trim;
+            int w = Math.Max(1, bitmap.Width - trim * 2);
+            int h = Math.Max(1, bitmap.Height - trim * 2);
+            using var cropped = new SKBitmap(w, h);
+            using (var canvas = new SKCanvas(cropped))
+            {
+                var src = new SKRectI(x, y, x + w, y + h);
+                var dst = SKRect.Create(0, 0, w, h);
+                canvas.DrawBitmap(bitmap, src, dst);
+            }
+
+            return DecodeWithReader(cropped, expectedFormats);
+        }
+
+        private static (bool Success, string? Text, BarcodeFormat? Format) TryDecodeElementRegion(
+            SKBitmap bitmap,
+            AtomLayoutModel layout,
+            float xMm,
+            float yMm,
+            float wMm,
+            float hMm,
+            int dpi,
+            BarcodeFormat[] expectedFormats)
+        {
+            float scale = layout.Unit?.ToLower() switch
+            {
+                "mm" => dpi / 25.4f,
+                "inch" => dpi,
+                "px" => 1.0f,
+                "pt" => dpi / 72.0f,
+                _ => dpi / 25.4f
+            };
+
+            int x = (int)Math.Round(xMm * scale);
+            int y = (int)Math.Round(yMm * scale);
+            int w = Math.Max(1, (int)Math.Round(wMm * scale));
+            int h = Math.Max(1, (int)Math.Round(hMm * scale));
+
+            int pad = Math.Max(2, Math.Min(w, h) / 6);
+            int cropX = Math.Max(0, x - pad);
+            int cropY = Math.Max(0, y - pad);
+            int cropW = Math.Min(bitmap.Width - cropX, w + pad * 2);
+            int cropH = Math.Min(bitmap.Height - cropY, h + pad * 2);
+
+            if (cropW <= 0 || cropH <= 0)
+            {
+                return (false, null, null);
+            }
+
+            using var cropped = new SKBitmap(cropW, cropH);
+            using (var canvas = new SKCanvas(cropped))
+            {
+                var src = new SKRectI(cropX, cropY, cropX + cropW, cropY + cropH);
+                var dst = SKRect.Create(0, 0, cropW, cropH);
+                canvas.DrawBitmap(bitmap, src, dst);
+            }
+
+            return TryDecodeBitmap(cropped, expectedFormats);
+        }
+
+        private static (bool Success, string? Text, BarcodeFormat? Format) DecodeWithReader(
+            SKBitmap bitmap,
+            BarcodeFormat[] expectedFormats)
+        {
+            var rgb = new byte[bitmap.Width * bitmap.Height * 3];
+            int idx = 0;
+            for (int y = 0; y < bitmap.Height; y++)
+            {
+                for (int x = 0; x < bitmap.Width; x++)
+                {
+                    var p = bitmap.GetPixel(x, y);
+                    rgb[idx++] = p.Red;
+                    rgb[idx++] = p.Green;
+                    rgb[idx++] = p.Blue;
+                }
+            }
+
+            var source = new RGBLuminanceSource(rgb, bitmap.Width, bitmap.Height, RGBLuminanceSource.BitmapFormat.RGB24);
+            var binary = new BinaryBitmap(new HybridBinarizer(source));
+
+            var options = new DecodingOptions
+            {
+                TryHarder = true,
+                TryInverted = true,
+                PossibleFormats = expectedFormats.ToList()
+            };
+            var reader = new BarcodeReaderGeneric
+            {
+                AutoRotate = true,
+                Options = options
+            };
+
+            try
+            {
+                var result = reader.Decode(source);
+                return result == null
+                    ? (false, null, null)
+                    : (true, result.Text, result.BarcodeFormat);
+            }
+            catch (ReaderException)
+            {
+                return (false, null, null);
+            }
         }
     }
 }

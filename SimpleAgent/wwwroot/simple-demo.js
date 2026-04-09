@@ -390,7 +390,18 @@
           refs.advancedSettings.open = true;
           return;
         }
-        await runQuickSmokePrint(baseUrl, refs.apiKey.value.trim(), data.quickSmoke, payload);
+        if (data.quickSmoke.autoRun) {
+          await runQuickSmokePrint(baseUrl, refs.apiKey.value.trim(), data.quickSmoke, payload);
+          return;
+        }
+
+        const shouldRunQuickSmoke = window.confirm("一键自检已通过。是否立即发送一张测试打印单并自动回查状态？");
+        if (shouldRunQuickSmoke) {
+          await runQuickSmokePrint(baseUrl, refs.apiKey.value.trim(), data.quickSmoke, payload);
+          return;
+        }
+
+        renderMessage("一键自检通过。已填充推荐参数，未自动发送测试单。", true);
         return;
       }
 
@@ -551,7 +562,8 @@
         persistQuickConfig();
       } else {
         const hint = buildActionHint(extractErrorCode(result), result && result.message ? result.message : "");
-        renderMessage(`打印请求返回失败，请查看响应结果。${hint}`, false);
+        const readabilityHint = buildReadabilityHint(result);
+        renderMessage(`打印请求返回失败，请查看响应结果。${hint}${readabilityHint}`, false);
       }
       refs.taskId.value = request.body.taskId;
 
@@ -638,8 +650,9 @@
       if (response.ok) {
         renderMessage("任务状态查询成功。", true);
       } else {
+        const readabilityHint = buildReadabilityHint(payload);
         renderMessage(
-          `任务状态查询失败（HTTP ${response.status}）。${buildActionHint(extractErrorCode(payload), payload && payload.message ? payload.message : "")}`,
+          `任务状态查询失败（HTTP ${response.status}）。${buildActionHint(extractErrorCode(payload), payload && payload.message ? payload.message : "")}${readabilityHint}`,
           false
         );
       }
@@ -979,6 +992,39 @@
       return String(result.data.errorCode);
     }
     return "";
+  }
+
+  function buildReadabilityHint(result) {
+    if (!result || typeof result !== "object") {
+      return "";
+    }
+
+    const payload = result.data && typeof result.data === "object" ? result.data : null;
+    const advice = payload && payload.advice && typeof payload.advice === "object" ? payload.advice : null;
+    const recommendations = payload && Array.isArray(payload.recommendations) ? payload.recommendations : [];
+    if (!advice && recommendations.length === 0) {
+      return "";
+    }
+
+    const parts = [];
+    if (advice) {
+      const location = typeof advice.elementIndex === "number" ? `元素#${advice.elementIndex}` : "";
+      const size = advice.suggestedMinWidthMm
+        ? (advice.suggestedMinHeightMm
+            ? `建议最小尺寸 ${advice.suggestedMinWidthMm}x${advice.suggestedMinHeightMm} mm`
+            : `建议最小宽度 ${advice.suggestedMinWidthMm} mm`)
+        : "";
+      const summary = [location, size].filter(Boolean).join("，");
+      if (summary) {
+        parts.push(summary);
+      }
+    }
+
+    if (recommendations.length > 0) {
+      parts.push(recommendations.join(" "));
+    }
+
+    return parts.length > 0 ? ` ${parts.join(" ")}` : "";
   }
 
   function buildActionHint(errorCode, message) {

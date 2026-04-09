@@ -25,6 +25,25 @@ resolve_dotnet() {
 
 resolve_dotnet
 
+DOTNET_USE_ZSH="${ATOMPRINT_SIMPLE_SMOKE_USE_ZSH_DOTNET:-true}"
+
+run_dotnet() {
+  if [[ "${DOTNET_USE_ZSH}" == "true" ]]; then
+    if [[ ! -x "/bin/zsh" ]]; then
+      echo "FAIL: /bin/zsh not found but ATOMPRINT_SIMPLE_SMOKE_USE_ZSH_DOTNET=true."
+      exit 1
+    fi
+
+    local escaped=""
+    local part
+    escaped="$(printf '%q ' "${DOTNET_BIN}" "$@")"
+    /bin/zsh -lc "${escaped}"
+    return $?
+  fi
+
+  "${DOTNET_BIN}" "$@"
+}
+
 PORT="${ATOMPRINT_SIMPLE_SMOKE_PORT:-18095}"
 API_KEY="${ATOMPRINT_SIMPLE_SMOKE_API_KEY:-simple_smoke_key_2026}"
 DB_PATH="${ATOMPRINT_SIMPLE_SMOKE_DB_PATH:-/tmp/simpleagent_smoke_${PORT}.db}"
@@ -84,8 +103,37 @@ wait_ready() {
   return 1
 }
 
+run_logged_step() {
+  local step_name="$1"
+  shift 1
+
+  set +e
+  "$@"
+  local step_status=$?
+  set -e
+  if [[ "${step_status}" -ne 0 ]]; then
+    echo "FAIL: ${step_name} failed."
+    return 1
+  fi
+
+  return 0
+}
+
 echo "===> 1) Build SimpleAgent"
-"${DOTNET_BIN}" build SimpleAgent/ZL.Print.WebAgent.Simple.csproj -v minimal >/tmp/simpleagent_smoke_build.log 2>&1
+PROJECT_PATH="SimpleAgent/ZL.Print.WebAgent.Simple.csproj"
+SKIP_RESTORE="${ATOMPRINT_SIMPLE_SMOKE_SKIP_RESTORE:-true}"
+
+if [[ "${SKIP_RESTORE}" == "true" ]]; then
+  echo "INFO: skip restore (ATOMPRINT_SIMPLE_SMOKE_SKIP_RESTORE=true)."
+  if ! run_logged_step "build --no-restore" run_dotnet build "${PROJECT_PATH}" --no-restore -v minimal; then
+    exit 1
+  fi
+else
+  if ! run_logged_step "build (with restore)" run_dotnet build "${PROJECT_PATH}" -p:RestoreIgnoreFailedSources=true -v minimal; then
+    exit 1
+  fi
+fi
+
 echo "PASS: build completed."
 
 echo "===> 2) Start SimpleAgent in production + strict auth"
@@ -101,13 +149,16 @@ ATOMPRINT_API_KEYS="SMOKE:${API_KEY}:Operator" \
 Security__StrictMode=true \
 Cors__AllowAnyOrigin=false \
 Cors__AllowedOrigins__0="${ALLOWED_ORIGIN}" \
-"${DOTNET_BIN}" run --project SimpleAgent/ZL.Print.WebAgent.Simple.csproj --no-build --no-launch-profile \
+run_dotnet run --project SimpleAgent/ZL.Print.WebAgent.Simple.csproj --no-build --no-launch-profile \
   >"${LOG_PATH}" 2>&1 &
 APP_PID=$!
 
 if ! wait_ready "http://127.0.0.1:${PORT}/api/capabilities"; then
   echo "FAIL: SimpleAgent did not become ready."
   tail -n 120 "${LOG_PATH}" || true
+  if rg -q "Operation not permitted|Permission denied|address already in use|bind" "${LOG_PATH}" 2>/dev/null; then
+    echo "HINT: runtime cannot bind local TCP port in current environment. Run smoke check on host machine with local socket permissions."
+  fi
   exit 1
 fi
 echo "PASS: service is ready."

@@ -31,7 +31,27 @@ namespace ZL.Print.WebAgent.Controllers
         [HttpPost]
         public async Task<IActionResult> SaveConfig([FromBody] IoTriggerConfig config)
         {
-            if (config == null) return BadRequest();
+            if (config == null)
+            {
+                return BadRequest(new { success = false, message = "配置不能为空" });
+            }
+
+            if (string.IsNullOrWhiteSpace(config.Name) ||
+                string.IsNullOrWhiteSpace(config.RemoteIp) ||
+                string.IsNullOrWhiteSpace(config.TemplateName))
+            {
+                return BadRequest(new { success = false, message = "名称、远程地址、模板名称为必填项" });
+            }
+
+            if (config.RemotePort <= 0 || config.RemotePort > 65535)
+            {
+                return BadRequest(new { success = false, message = "远程端口非法" });
+            }
+
+            if (config.Address < 0)
+            {
+                return BadRequest(new { success = false, message = "IO 地址不能为负数" });
+            }
 
             // 查找是否已存在 (如果前端传了 ID)
             IoTriggerConfig? existing = null;
@@ -59,6 +79,8 @@ namespace ZL.Print.WebAgent.Controllers
                 existing.TriggerValue = config.TriggerValue;
                 existing.TemplateName = config.TemplateName;
                 existing.TargetPrinterId = config.TargetPrinterId;
+                existing.LastResult = existing.LastResult ?? string.Empty;
+                existing.LastError = existing.LastError ?? string.Empty;
             }
 
             await _db.SaveChangesAsync();

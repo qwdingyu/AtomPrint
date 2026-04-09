@@ -26,6 +26,7 @@ namespace ZL.Print.WebAgent.Models.Layout
         public float? FontSize { get; set; } // pt
         public string FontWeight { get; set; } = "normal"; // normal, bold
         public string? FontFamily { get; set; } = "Arial";
+        public string? TextAlign { get; set; } = "left"; // left, center, right
         
         // Barcode specific
         public string? BarcodeType { get; set; } // Code128, QR, etc.

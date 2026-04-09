@@ -213,7 +213,7 @@ namespace ZL.Print.WebAgent.Controllers
 
             try
             {
-                await _printerManager.ExecuteAsync(req.Address, req.Type, "ZPL", async (printer) => 
+                await _printerManager.ExecuteAsync(req.Address, req.Type, req.Protocol, async (printer) => 
                 {
                     printer.Send(testZpl);
                 });
@@ -223,7 +223,7 @@ namespace ZL.Print.WebAgent.Controllers
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Test print failed");
-                return BadRequest(ApiResult<object>.Fail("测试打印失败。"));
+                return BadRequest(ApiResult<object>.Fail(ex.Message, "TEST_PRINT_FAILED"));
             }
         }
 
@@ -402,14 +402,57 @@ namespace ZL.Print.WebAgent.Controllers
         {
             try
             {
-                // 暂时假设前端传来的是已经封装好的报告
-                // 实际生产中可在此增加聚合逻辑
-                return Ok(ApiResult<object>.Ok(new { Sent = true }));
+                var queued = await _telemetry.EnqueueAsync(
+                    string.IsNullOrWhiteSpace(req.Source) ? "UI_MANUAL" : req.Source,
+                    "MANUAL_UPLOAD",
+                    req.Report);
+                return Ok(ApiResult<object>.Ok(new
+                {
+                    Queued = true,
+                    queued.Id,
+                    queued.Status,
+                    queued.Endpoint
+                }));
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Upload telemetry failed");
                 return BadRequest(ApiResult<object>.Fail("上传遥测失败。", ErrorOperationFailed));
+            }
+        }
+
+        [AuthorizeRole("Admin")]
+        [HttpGet("telemetry/status")]
+        public async Task<IActionResult> GetTelemetryStatus()
+        {
+            try
+            {
+                var status = await _telemetry.GetOutboxStatusAsync();
+                return Ok(ApiResult<object>.Ok(status));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Get telemetry status failed");
+                return BadRequest(ApiResult<object>.Fail("读取遥测状态失败。", ErrorOperationFailed));
+            }
+        }
+
+        [AuthorizeRole("Admin")]
+        [HttpGet("cloudbridge/status")]
+        public async Task<IActionResult> GetCloudBridgeStatus()
+        {
+            try
+            {
+                var state = await _db.CloudBridgeStates
+                    .AsNoTracking()
+                    .OrderByDescending(x => x.UpdatedAtUtc)
+                    .FirstOrDefaultAsync();
+                return Ok(ApiResult<object>.Ok((object?)state ?? new { Status = "Unavailable" }));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Get cloud bridge status failed");
+                return BadRequest(ApiResult<object>.Fail("读取云桥状态失败。", ErrorOperationFailed));
             }
         }
 
@@ -773,6 +816,7 @@ namespace ZL.Print.WebAgent.Controllers
         public string TargetName { get; set; } = string.Empty;
         public string Address { get; set; } = string.Empty;
         public string Type { get; set; } = "tcp";
+        public string Protocol { get; set; } = "ZPL";
     }
 
     public class DiagnosticRequest

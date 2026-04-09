@@ -4,11 +4,12 @@ using ZL.Print.WebAgent.Data;
 namespace ZL.Print.WebAgent.Simple.Data
 {
     /// <summary>
-    /// Standard edition schema: keep only baseline tables required by simple print APIs.
+    /// 标准版数据库上下文：仅保留简单打印 API 所需的基础表。
     /// </summary>
     public class SimplePrintDbContext : PrintDbContext
     {
-        public SimplePrintDbContext(DbContextOptions<SimplePrintDbContext> options) : base(options)
+        public SimplePrintDbContext(DbContextOptions<SimplePrintDbContext> options)
+            : base(new DbContextOptions<PrintDbContext>(options.Extensions.ToDictionary(x => x.GetType(), x => x)))
         {
         }
 

@@ -249,6 +249,7 @@ app.MapGet("/api/runtime/self-check", async (HttpContext context) =>
     var tcpProbeTimeoutMs = app.Configuration.GetValue("Print:SelfCheck:TcpProbeTimeoutMs", 450);
     var fileFallbackPath = app.Configuration["Print:SelfCheck:FileFallbackPath"] ?? GetDefaultFileFallbackPath();
     var quickSmokeEnabled = app.Configuration.GetValue("Print:SelfCheck:QuickSmoke:Enabled", true);
+    var quickSmokeAutoRun = app.Configuration.GetValue("Print:SelfCheck:QuickSmoke:AutoRun", false);
     var quickSmokeStatusDelayMs = app.Configuration.GetValue("Print:SelfCheck:QuickSmoke:StatusDelayMs", 250);
     var quickSmokeContent = app.Configuration["Print:SelfCheck:QuickSmoke:Content"];
     if (string.IsNullOrWhiteSpace(quickSmokeContent))
@@ -288,6 +289,7 @@ app.MapGet("/api/runtime/self-check", async (HttpContext context) =>
         quickSmoke = new
         {
             enabled = quickSmokeEnabled,
+            autoRun = quickSmokeAutoRun,
             canAutoRun = authReady,
             type = recommendedType,
             address = recommendedAddress,
@@ -302,6 +304,27 @@ app.MapGet("/api/runtime/self-check", async (HttpContext context) =>
 });
 
 app.MapControllers();
+
+// 启动完成后输出友好的中文引导信息
+var listenUrl = app.Urls.FirstOrDefault() ?? "http://127.0.0.1:5097";
+Log.Logger.Information("╔════════════════════════════════════════════════════════════╗");
+Log.Logger.Information("║              AtomPrint SimpleAgent 标准版                  ║");
+Log.Logger.Information("╠════════════════════════════════════════════════════════════╣");
+Log.Logger.Information("║  极简体验页: {ListenUrl}/quick                              ║", listenUrl);
+Log.Logger.Information("║  完整功能页: {ListenUrl}/                                   ║", listenUrl);
+Log.Logger.Information("║  API 文档:   {ListenUrl}/openapi/v1.json                    ║", listenUrl);
+if (apiKeyService.IsStrictModeEnabled())
+{
+    var keyFile = Path.Combine(app.Environment.ContentRootPath, "simpleagent.apikey");
+    Log.Logger.Information("╠────────────────────────────────────────────────────────────╣");
+    Log.Logger.Information("║  ⚠️  StrictMode 已启用，API Key 文件路径:                   ║");
+    Log.Logger.Information("║  {KeyFile,-52} ║", keyFile);
+    if (File.Exists(keyFile))
+    {
+        Log.Logger.Information("║  首次使用请点击「读取 Key」自动填充。                       ║");
+    }
+}
+Log.Logger.Information("╚════════════════════════════════════════════════════════════╝");
 
 app.Run();
 

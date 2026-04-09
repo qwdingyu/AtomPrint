@@ -19,15 +19,17 @@ namespace ZL.Print.WebAgent.Controllers
         }
 
         [HttpGet("printers")]
-        public IActionResult GetPrinters()
+        public async Task<IActionResult> GetPrinters()
         {
+            var network = await _discovery.DiscoverNetworkPrintersAsync();
             var usb = _discovery.DiscoverUsbPrinters();
             var serial = _discovery.DiscoverSerialPorts();
             
             return Ok(new { 
+                Network = network,
                 Usb = usb, 
                 Serial = serial, 
-                Note = "Network printers cannot be auto-discovered yet, please specify IP:Port manually." 
+                Note = "Network/USB/Serial discovery results." 
             });
         }
 

@@ -10,6 +10,8 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using ZL.Print.WebAgent.Data;
 using System.Collections.Concurrent;
+using System.IO;
+using System.Threading;
 
 namespace ZL.Print.WebAgent.Services
 {
@@ -24,6 +26,7 @@ namespace ZL.Print.WebAgent.Services
         private readonly IServiceScopeFactory _scopeFactory;
         private readonly Dictionary<string, int> _lastStates = new Dictionary<string, int>();
         private readonly ConcurrentDictionary<string, TcpClient> _connectionPool = new();
+        private static int _transactionSeed = Environment.TickCount;
 
         public IoTriggerService(ILogger<IoTriggerService> logger, IServiceScopeFactory scopeFactory)
         {
@@ -100,7 +103,8 @@ namespace ZL.Print.WebAgent.Services
             {
                 try
                 {
-                    int currentValue = await ReadRemoteIoAsync(cfg);
+                    int currentValue = await ReadRemoteIoAsync(cfg, ct);
+                    await UpdateTriggerSignalAsync(cfg.Id, currentValue, ct);
                     
                     // 边缘检测: 0 -> 1 触发 (或根据 Config 指定的触发值)
                     string stateKey = cfg.Id;
@@ -120,13 +124,17 @@ namespace ZL.Print.WebAgent.Services
                             var db = scope.ServiceProvider.GetRequiredService<PrintDbContext>();
                             
                             // 执行打印
-                            _ = smartPrint.SmartPrintAsync(cfg.TemplateName, new Dictionary<string, string>(), cfg.TargetPrinterId);
+                            var result = await smartPrint.SmartPrintAsync(cfg.TemplateName, new Dictionary<string, string>(), cfg.TargetPrinterId);
                             
                             // 更新最后触发时间 (需重新 Attach 或 Find)
                             var entity = await db.IoTriggerConfigs.FindAsync(cfg.Id);
                             if (entity != null)
                             {
                                 entity.LastTriggerTime = now;
+                                entity.LastPolledAt = now;
+                                entity.LastSignalValue = currentValue;
+                                entity.LastResult = $"Triggered -> {result.Status} ({result.PrinterUsed})";
+                                entity.LastError = string.Empty;
                                 await db.SaveChangesAsync(ct);
                             }
                         }
@@ -137,14 +145,59 @@ namespace ZL.Print.WebAgent.Services
                 catch (Exception ex)
                 {
                     _logger.LogWarning("IO 节点 [{Name}] 通讯失败: {Msg}", cfg.Name, ex.Message);
+                    await UpdateTriggerObservationAsync(cfg.Id, null, "Error", ex.Message, ct);
                 }
             }
+        }
+
+        private async Task UpdateTriggerSignalAsync(
+            string configId,
+            int? signalValue,
+            CancellationToken ct)
+        {
+            using var scope = _scopeFactory.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<PrintDbContext>();
+            var entity = await db.IoTriggerConfigs.FindAsync(new object[] { configId }, ct);
+            if (entity == null)
+            {
+                return;
+            }
+
+            entity.LastPolledAt = DateTime.UtcNow;
+            entity.LastSignalValue = signalValue;
+            if (string.IsNullOrWhiteSpace(entity.LastResult))
+            {
+                entity.LastResult = "Polling";
+            }
+            await db.SaveChangesAsync(ct);
+        }
+
+        private async Task UpdateTriggerObservationAsync(
+            string configId,
+            int? signalValue,
+            string result,
+            string error,
+            CancellationToken ct)
+        {
+            using var scope = _scopeFactory.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<PrintDbContext>();
+            var entity = await db.IoTriggerConfigs.FindAsync(new object[] { configId }, ct);
+            if (entity == null)
+            {
+                return;
+            }
+
+            entity.LastPolledAt = DateTime.UtcNow;
+            entity.LastSignalValue = signalValue;
+            entity.LastResult = result ?? string.Empty;
+            entity.LastError = error ?? string.Empty;
+            await db.SaveChangesAsync(ct);
         }
 
         /// <summary>
         /// 具备复用能力的 Modbus TCP 主站实现
         /// </summary>
-        private async Task<int> ReadRemoteIoAsync(IoTriggerConfig cfg)
+        private async Task<int> ReadRemoteIoAsync(IoTriggerConfig cfg, CancellationToken ct)
         {
             string key = $"{cfg.RemoteIp}:{cfg.RemotePort}";
             
@@ -157,31 +210,81 @@ namespace ZL.Print.WebAgent.Services
                 if (await Task.WhenAny(connectTask, Task.Delay(500)) != connectTask)
                 {
                     client.Dispose();
-                    throw new Exception("Modbus Connection Timeout");
+                    throw new IOException("Modbus Connection Timeout");
                 }
                 _connectionPool[key] = client;
             }
 
-            var stream = client.GetStream();
-            stream.ReadTimeout = 800;
+            try
+            {
+                var stream = client.GetStream();
+                stream.ReadTimeout = 800;
+                stream.WriteTimeout = 800;
 
-            byte funcCode = (byte)(cfg.IoType == "DI" ? 0x02 : 0x01);
-            byte[] request = new byte[] {
-                0x00, (byte)new Random().Next(1, 255), // Transaction ID
-                0x00, 0x00, 0x00, 0x06, 
-                (byte)cfg.SlaveId,
-                funcCode,
-                (byte)(cfg.Address >> 8), (byte)(cfg.Address & 0xFF), 
-                0x00, 0x01 
-            };
+                byte funcCode = (byte)(cfg.IoType == "DI" ? 0x02 : 0x01);
+                ushort txId = (ushort)(Interlocked.Increment(ref _transactionSeed) & 0xFFFF);
+                byte[] request = new byte[]
+                {
+                    (byte)(txId >> 8), (byte)(txId & 0xFF),
+                    0x00, 0x00, 0x00, 0x06,
+                    (byte)cfg.SlaveId,
+                    funcCode,
+                    (byte)(cfg.Address >> 8), (byte)(cfg.Address & 0xFF),
+                    0x00, 0x01
+                };
 
-            await stream.WriteAsync(request, 0, request.Length);
+                await stream.WriteAsync(request, 0, request.Length, ct);
 
-            byte[] response = new byte[12];
-            int read = await stream.ReadAsync(response, 0, response.Length);
-            
-            if (read < 9) throw new Exception("Invalid Modbus response length");
-            return (response[9] & 0x01);
+                byte[] header = new byte[7];
+                await ReadExactlyAsync(stream, header, ct);
+                int lengthField = (header[4] << 8) | header[5];
+                if (lengthField < 2)
+                {
+                    throw new IOException($"Invalid Modbus length field: {lengthField}");
+                }
+
+                int pduLength = lengthField - 1;
+                byte[] pdu = new byte[pduLength];
+                await ReadExactlyAsync(stream, pdu, ct);
+
+                byte responseFunc = pdu[0];
+                if ((responseFunc & 0x80) != 0)
+                {
+                    byte exCode = pduLength > 1 ? pdu[1] : (byte)0xFF;
+                    throw new IOException($"Modbus exception response. Function=0x{responseFunc:X2}, Code=0x{exCode:X2}");
+                }
+
+                if (responseFunc != funcCode || pduLength < 3)
+                {
+                    throw new IOException($"Invalid Modbus response. Function=0x{responseFunc:X2}, Length={pduLength}");
+                }
+
+                return pdu[2] & 0x01;
+            }
+            catch (Exception ex) when (ex is IOException || ex is SocketException || ex is ObjectDisposedException)
+            {
+                if (_connectionPool.TryRemove(key, out var broken))
+                {
+                    try { broken.Dispose(); } catch { }
+                }
+
+                throw;
+            }
+        }
+
+        private static async Task ReadExactlyAsync(NetworkStream stream, byte[] buffer, CancellationToken ct)
+        {
+            int offset = 0;
+            while (offset < buffer.Length)
+            {
+                int read = await stream.ReadAsync(buffer, offset, buffer.Length - offset, ct);
+                if (read <= 0)
+                {
+                    throw new IOException("Modbus socket closed while reading response.");
+                }
+
+                offset += read;
+            }
         }
 
         public override void Dispose()

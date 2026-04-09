@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using ZL.Print.WebAgent.Services;
 using ZL.Print.Services;
 using ZL.Print.WebAgent.Attributes;
+using Microsoft.Extensions.Logging;
 
 namespace ZL.Print.WebAgent.Controllers
 {
@@ -14,6 +15,7 @@ namespace ZL.Print.WebAgent.Controllers
         private readonly LiveLogService _liveLog;
         private readonly PrinterManager _printerManager;
         private readonly ZL.Print.WebAgent.Data.PrintDbContext _db;
+        private readonly ILogger<MonitoringController> _logger;
 
         private static string BuildDeviceKey(string address, string type, string protocol)
         {
@@ -23,11 +25,16 @@ namespace ZL.Print.WebAgent.Controllers
             return $"{normalizedType}|{normalizedProtocol}|{normalizedAddress}";
         }
 
-        public MonitoringController(LiveLogService liveLog, PrinterManager printerManager, ZL.Print.WebAgent.Data.PrintDbContext db)
+        public MonitoringController(
+            LiveLogService liveLog,
+            PrinterManager printerManager,
+            ZL.Print.WebAgent.Data.PrintDbContext db,
+            ILogger<MonitoringController> logger)
         {
             _liveLog = liveLog;
             _printerManager = printerManager;
             _db = db;
+            _logger = logger;
         }
 
         [HttpGet("printers-status")]
@@ -127,6 +134,9 @@ namespace ZL.Print.WebAgent.Controllers
         {
             try 
             {
+                page = Math.Max(1, page);
+                pageSize = Math.Clamp(pageSize, 1, 200);
+
                 var query = _db.PrintJobLogs.AsQueryable();
 
                 if (!string.IsNullOrEmpty(template))
@@ -159,8 +169,10 @@ namespace ZL.Print.WebAgent.Controllers
                     } 
                 });
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                _logger.LogError(ex, "Query logs failed. page={Page}, pageSize={PageSize}, template={Template}, printer={Printer}, status={Status}",
+                    page, pageSize, template, printer, status);
                 return StatusCode(500, new { success = false, message = "Query failed." });
             }
         }

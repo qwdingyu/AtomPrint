@@ -751,6 +751,18 @@ input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 2px v
     gap: 10px;
 }
 
+.designer-target-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex: 1;
+}
+
+.designer-target-group label {
+    color: var(--text-dim);
+    font-size: 0.76rem;
+}
+
 .designer-textarea {
     height: 500px;
     font-family: 'JetBrains Mono';
@@ -888,6 +900,58 @@ input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 2px v
 
 .preview-error {
     color: red;
+}
+
+.preview-error-card {
+    background: #161616;
+    border: 1px solid rgba(255, 87, 87, 0.35);
+    border-left: 4px solid #ff5757;
+    border-radius: 10px;
+    padding: 16px;
+    color: #f8f8f8;
+}
+
+.preview-error-title {
+    color: #ff8a8a;
+    font-weight: 700;
+    margin-bottom: 10px;
+}
+
+.preview-error-meta {
+    color: #d7d7d7;
+    font-size: 0.82rem;
+    margin-bottom: 12px;
+}
+
+.preview-advice-list {
+    display: grid;
+    gap: 8px;
+}
+
+.preview-advice-item {
+    background: rgba(255, 255, 255, 0.04);
+    border-radius: 8px;
+    padding: 10px 12px;
+    color: #f0f0f0;
+    font-size: 0.84rem;
+}
+
+.analysis-summary-card {
+    display: grid;
+    gap: 10px;
+}
+
+.analysis-pill {
+    background: rgba(255,255,255,0.03);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+}
+
+.analysis-pill strong {
+    display: block;
+    color: var(--accent);
+    margin-bottom: 4px;
 }
 
 .grid-industry {

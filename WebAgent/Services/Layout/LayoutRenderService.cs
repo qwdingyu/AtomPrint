@@ -98,9 +98,11 @@ namespace ZL.Print.WebAgent.Services.Layout
 
             // DPI 验证
             targetDpi = ValidateDpi(targetDpi);
+            options.TargetDpi = targetDpi;
 
             // 计算统一的单位到像素缩放因子
             float unitToPxScaleFactor = CalculateScaleFactor(processedLayout.Unit, targetDpi);
+            var symbolMatrixCache = BuildSymbolMatrixCache(processedLayout);
 
             // 根据渲染模式计算尺寸
             int widthPx, heightPx;
@@ -142,8 +144,31 @@ namespace ZL.Print.WebAgent.Services.Layout
             }
 
             // 安全限制
+            int unclampedWidthPx = widthPx;
+            int unclampedHeightPx = heightPx;
             widthPx = Math.Clamp(widthPx, 1, 4000);
             heightPx = Math.Clamp(heightPx, 1, 4000);
+            bool canvasClamped = widthPx != unclampedWidthPx || heightPx != unclampedHeightPx;
+
+            if (canvasClamped && options.FailOnReadabilityRisk)
+            {
+                throw new RenderReadabilityException(
+                    $"布局超出渲染画布上限: 期望 {unclampedWidthPx}x{unclampedHeightPx}px，实际被限制为 {widthPx}x{heightPx}px",
+                    "RENDER_CANVAS_CLAMPED",
+                    new RenderReadabilityAdvice
+                    {
+                        SymbolCategory = "layout",
+                        TargetDpi = targetDpi,
+                        CurrentModulePx = 0,
+                        RequiredModulePx = 0,
+                        SuggestedAction = "Reduce layout size or split into multiple labels."
+                    });
+            }
+
+            if (options.FailOnReadabilityRisk)
+            {
+                ValidateReadabilityOrThrow(processedLayout, unitToPxScaleFactor, options, targetDpi, symbolMatrixCache);
+            }
 
             _logger.LogInformation(
                 "Rendering layout: {Width}{Unit}x{Height}{Unit} @ {Dpi} DPI. Mode: {Mode}. Output: {OutputWidth}x{OutputHeight} px",
@@ -167,9 +192,10 @@ namespace ZL.Print.WebAgent.Services.Layout
                 canvas.Clear(SKColors.White);
 
                 // 传递缩放因子和选项给每个元素
-                foreach (var el in processedLayout.Elements)
+                for (int i = 0; i < processedLayout.Elements.Count; i++)
                 {
-                    DrawElement(canvas, el, targetDpi, unitToPxScaleFactor, options);
+                    var el = processedLayout.Elements[i];
+                    DrawElement(canvas, el, i, targetDpi, unitToPxScaleFactor, options, symbolMatrixCache);
                 }
             }
 
@@ -295,63 +321,33 @@ namespace ZL.Print.WebAgent.Services.Layout
         private void DrawElement(
             SKCanvas canvas, 
             LayoutElement el, 
+            int elementIndex,
             int dpi, 
             float unitToPxScaleFactor,
-            RenderOptions options)
+            RenderOptions options,
+            IReadOnlyDictionary<int, BitMatrix> symbolMatrixCache)
         {
-            float x = el.X * unitToPxScaleFactor;
-            float y = el.Y * unitToPxScaleFactor;
-            float w = el.Width * unitToPxScaleFactor;
-            float h = el.Height * unitToPxScaleFactor;
+            float x = (float)Math.Round(el.X * unitToPxScaleFactor);
+            float y = (float)Math.Round(el.Y * unitToPxScaleFactor);
+            float w = (float)Math.Round(el.Width * unitToPxScaleFactor);
+            float h = (float)Math.Round(el.Height * unitToPxScaleFactor);
+
+            // 工业级修复：文本元素预测量，确保中心点和包围盒绝对准确，消除重叠
+            if ((el.Type.Equals("text", StringComparison.OrdinalIgnoreCase) ||
+                 el.Type.Equals("textbox", StringComparison.OrdinalIgnoreCase)) && 
+                 !string.IsNullOrEmpty(el.Content))
+            {
+                float fontSizePx = (el.FontSize ?? 12f) * (dpi / 96.0f);
+                var weight = el.FontWeight?.ToLower() == "bold" ? SKFontStyleWeight.Bold : SKFontStyleWeight.Normal;
+                var measurement = MeasureText(el.Content, el.FontFamily, fontSizePx, weight);
+                
+                if (w <= 0) w = (float)Math.Round(measurement.width);
+                if (h <= 0) h = (float)Math.Round(measurement.height);
+            }
             
             // 对于 Text 元素，如果没有设置 Width 或 Height，根据实际字体度量估算
             // 必须在计算相对坐标之前完成尺寸估算！
-            if (el.Type.Equals("text", StringComparison.OrdinalIgnoreCase) ||
-                el.Type.Equals("textbox", StringComparison.OrdinalIgnoreCase) ||
-                el.Type.Equals("i-text", StringComparison.OrdinalIgnoreCase))
-            {
-                if (w <= 0 || h <= 0)
-                {
-            // Unified Strategy Rule: Match DrawText logic (96.0f)
-            // Fix: Previously used 72.0f which caused estimation to be larger than actual drawn text
-            float fontSizePx = (el.FontSize ?? 12f) * (dpi / 96.0f);
-                    
-                    using var measurePaint = new SKPaint
-                    {
-                        TextSize = fontSizePx,
-                        IsAntialias = false
-                    };
-                    
-                    // 尝试测量实际文本宽度
-                    float contentWidth = 0;
-                    if (!string.IsNullOrEmpty(el.Content))
-                    {
-                        contentWidth = measurePaint.MeasureText(el.Content);
-                    }
-                    
-                    // 如果无法测量，使用更合理的系数
-                    // 修复：使用更保守的系数 0.35 而不是 0.45，避免宽度偏大
-                    if (contentWidth <= 0)
-                    {
-                        contentWidth = el.Content?.Length * fontSizePx * 0.35f ?? fontSizePx;
-                    }
-                    
-                    // 估算高度基于字体度量
-                    SKFontMetrics metrics = measurePaint.FontMetrics;
-                    // 修复：使用合理的文本高度范围
-                    float textHeight = Math.Abs(metrics.Bottom - metrics.Top);
-                    
-                    // 修复：使用更紧凑的边距
-                    if (w <= 0) w = Math.Max(contentWidth, fontSizePx * 2); // 至少显示 2 个字符宽度
-                    if (h <= 0) h = Math.Max(textHeight, fontSizePx * 0.8f); // 至少字体高度的 80%
-                    
-                    // 修复：限制最大宽高比，防止文字过度拉伸
-                    if (w > h * 4 && !string.IsNullOrEmpty(el.Content) && el.Content.Length > 10)
-                    {
-                        w = h * 4; // 限制最大宽高比
-                    }
-                }
-            }
+
 
             canvas.Save();
 
@@ -370,12 +366,16 @@ namespace ZL.Print.WebAgent.Services.Layout
                 el.Type.Equals("textbox", StringComparison.OrdinalIgnoreCase) ||
                 el.Type.Equals("i-text", StringComparison.OrdinalIgnoreCase))
             {
-                SKRect clipRect = SKRect.Create(
-                    relX,
-                    relY,
-                    w,
-                    h);
-                canvas.ClipRect(clipRect);
+                                // 工业级修复：自动尺寸文本不进行裁剪
+                // 如果用户没有显式设置宽度或高度，则跳过裁剪，防止任何形式的截断
+                bool isAutoSizeText = (el.Width <= 0 || el.Height <= 0);
+                if (!isAutoSizeText)
+                {
+                    float bufferW = Math.Max(w * 0.2f, 20f); 
+                    float bufferH = Math.Max(h * 0.1f, 5f);
+                    SKRect elasticClipRect = SKRect.Create(relX - 2, relY - 2, w + bufferW, h + bufferH);
+                    canvas.ClipRect(elasticClipRect);
+                }
             }
 
             switch (el.Type.ToLower())
@@ -389,13 +389,13 @@ namespace ZL.Print.WebAgent.Services.Layout
                     DrawRect(canvas, el, relX, relY, w, h);
                     break;
                 case "barcode":
-                    DrawBarcode(canvas, el, relX, relY, w, h, options);
+                    DrawBarcode(canvas, el, elementIndex, relX, relY, w, h, options, symbolMatrixCache);
                     break;
                 case "qrcode":
-                    DrawQRCode(canvas, el, relX, relY, w, h);
+                    DrawQRCode(canvas, el, elementIndex, relX, relY, w, h, options, symbolMatrixCache);
                     break;
                 case "datamatrix":
-                    DrawDataMatrix(canvas, el, relX, relY, w, h);
+                    DrawDataMatrix(canvas, el, elementIndex, relX, relY, w, h, options, symbolMatrixCache);
                     break;
                 case "image":
                     DrawImage(canvas, el, relX, relY, w, h);
@@ -447,114 +447,108 @@ namespace ZL.Print.WebAgent.Services.Layout
             }
         }
 
-        private void DrawText(SKCanvas canvas, LayoutElement el, float x, float y, float w, float h, int dpi)
+                private void DrawText(SKCanvas canvas, LayoutElement el, float x, float y, float w, float h, int dpi)
         {
-            if (string.IsNullOrEmpty(el.Content))
-            {
-                _logger.LogWarning("Text element has no content to draw at ({X}, {Y})", el.X, el.Y);
-                DrawErrorRect(canvas, el, x, y, w, h, "No Text");
-                return;
-            }
+            if (string.IsNullOrEmpty(el.Content)) return;
 
             try
             {
-                // Unified Strategy Rule 1: Use 72 DPI (Physical Point Standard) for font scaling
-                // This ensures "12pt" in web editor maps to exact physical dots based on target DPI.
-                // Formula: (Pt / 72) * DPI = Pixels
-                float fontSizePt = el.FontSize ?? 12f;
-                float fontSizePx = (fontSizePt / 72.0f) * dpi;
-
-                // Unified Strategy: Enhanced Font Fallback
-                string fontFamily = el.FontFamily ?? "Arial, Helvetica, PingFang SC, Microsoft YaHei, WenQuanYi Micro Hei";
+                float fontSizePx = (el.FontSize ?? 12f) * (dpi / 96.0f);
                 var weight = el.FontWeight?.ToLower() == "bold" ? SKFontStyleWeight.Bold : SKFontStyleWeight.Normal;
-
+                var measurement = MeasureText(el.Content, el.FontFamily, fontSizePx, weight);
+                
                 using var paint = new SKPaint
                 {
                     Color = el.Inverse ? SKColors.White : SKColors.Black,
-                    IsAntialias = false, // Critical for barcode scanners OCR
+                    IsAntialias = false,
                     Style = SKPaintStyle.Fill,
-                    TextSize = fontSizePx
+                    TextSize = fontSizePx,
+                    SubpixelText = false
                 };
 
-                var runeRenderInfo = new List<(string Text, SKTypeface Typeface, float Width)>();
-                float totalTextWidth = 0;
-
-                foreach (var rune in el.Content.EnumerateRunes())
-                {
-                    string t = rune.ToString();
-                    int cp = rune.Value;
-
-                    SKTypeface tf = SKFontManager.Default.MatchCharacter(fontFamily, weight, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright, null, cp)
-                            ?? SKFontManager.Default.MatchCharacter("PingFang SC", weight, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright, null, cp)
-                            ?? SKFontManager.Default.MatchCharacter("Songti SC", weight, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright, null, cp)
-                            ?? SKFontManager.Default.MatchCharacter("Microsoft YaHei", weight, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright, null, cp)
-                            ?? SKFontManager.Default.MatchCharacter("WenQuanYi Micro Hei", weight, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright, null, cp)
-                            ?? SKTypeface.FromFamilyName("Arial", weight, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright)
-                            ?? SKTypeface.Default;
-
-                    if (tf == null)
-                    {
-                        _logger.LogWarning("Could not find any typeface for character '{Char}' (0x{CharCode:X})", t, cp);
-                        tf = SKTypeface.Default;
-                        if (tf == null)
-                        {
-                            DrawErrorRect(canvas, el, x, y, w, h, "No Font Available");
-                            return;
-                        }
-                    }
-
-                    paint.Typeface = tf;
-                    float charW = paint.MeasureText(t);
-
-                    runeRenderInfo.Add((t, tf, charW));
-                    totalTextWidth += charW;
-                }
-
                 SKFontMetrics metrics = paint.FontMetrics;
+                float actualTextHeight = metrics.Descent - metrics.Ascent;
                 
-                // 计算 baseline 位置
-                // 在变换后的坐标系中，元素从 (x, y) 到 (x+w, y+h)
-                // 文本基准线应该位于元素内部，文本向上对齐到 y
-                // baselineY = y - metrics.Top（让文本顶部对齐到元素顶部）
-                float baselineY = y - metrics.Top;
-
-                // 确保 baseline 不会超出元素范围
-                float maxBaselineY = y + h - Math.Abs(metrics.Descent);
-                if (baselineY > maxBaselineY)
-                {
-                    baselineY = maxBaselineY;
-                }
+                // 精准基线计算：在容器内垂直居中
+                float baselineY = (float)Math.Round(y - metrics.Ascent + (h > actualTextHeight ? (h - actualTextHeight) / 2f : 0));
 
                 if (el.Inverse)
                 {
-                    // 反色背景：填充整个元素区域
-                    float bgRectX = x;
-                    float bgRectY = y;
-                    float bgRectWidth = w;
-                    float bgRectHeight = h;
-
-                    var bgRect = SKRect.Create(bgRectX, bgRectY, bgRectWidth, bgRectHeight);
+                    // 工业级反色块：紧贴文字边缘，增加 4px 呼吸感
+                    float bgW = Math.Max(w, measurement.width + 4);
+                    float bgH = Math.Max(h, actualTextHeight + 2);
+                    float bgY = y + (h > bgH ? (h - bgH) / 2f : 0);
+                    
+                    var bgRect = SKRect.Create((float)Math.Round(x), (float)Math.Round(bgY), (float)Math.Round(bgW), (float)Math.Round(bgH));
                     using var bgPaint = new SKPaint { Color = SKColors.Black, Style = SKPaintStyle.Fill, IsAntialias = false };
                     canvas.DrawRect(bgRect, bgPaint);
                 }
 
-                // 绘制文字从元素左边缘开始
-                float curX = x;
-                foreach (var item in runeRenderInfo)
+                // 水平对齐支持
+                float curX = (float)Math.Round(x + (el.TextAlign?.ToLower() switch {
+                    "center" => (w - measurement.width) / 2f,
+                    "right" => (w - measurement.width),
+                    _ => 0
+                }));
+
+                foreach (var item in measurement.runes)
                 {
                     paint.Typeface = item.Typeface;
-                    canvas.DrawText(item.Text, (float)Math.Round(curX), (float)Math.Round(baselineY), paint);
-                    curX += item.Width;
+                    canvas.DrawText(item.Text, curX, baselineY, paint);
+                    curX += (float)Math.Round(item.Width);
                 }
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Failed to draw text element for content: '{Content}' at ({X}, {Y})", el.Content, el.X, el.Y);
-                DrawErrorRect(canvas, el, x, y, w, h, "Text Error");
+                _logger.LogError(ex, "Failed to draw text: {Content}", el.Content);
             }
         }
 
-        private void DrawBarcode(SKCanvas canvas, LayoutElement el, float x, float y, float w, float h, RenderOptions options)
+
+        private static bool IsSymbolElement(LayoutElement el)
+        {
+            var type = el.Type?.ToLowerInvariant() ?? string.Empty;
+            return type is "barcode" or "qrcode" or "datamatrix";
+        }
+
+        private Dictionary<int, BitMatrix> BuildSymbolMatrixCache(AtomLayoutModel layout)
+        {
+            var cache = new Dictionary<int, BitMatrix>();
+            for (int i = 0; i < layout.Elements.Count; i++)
+            {
+                var el = layout.Elements[i];
+                if (!IsSymbolElement(el) || string.IsNullOrWhiteSpace(el.Content))
+                {
+                    continue;
+                }
+
+                BarcodeFormat format = el.Type?.ToLowerInvariant() switch
+                {
+                    "qrcode" => BarcodeFormat.QR_CODE,
+                    "datamatrix" => BarcodeFormat.DATA_MATRIX,
+                    _ => ResolveBarcodeFormat(el.BarcodeType)
+                };
+
+                var matrix = EncodeMatrix(el.Content, format);
+                if (matrix != null)
+                {
+                    cache[i] = matrix;
+                }
+            }
+
+            return cache;
+        }
+
+        private void DrawBarcode(
+            SKCanvas canvas,
+            LayoutElement el,
+            int elementIndex,
+            float x,
+            float y,
+            float w,
+            float h,
+            RenderOptions options,
+            IReadOnlyDictionary<int, BitMatrix> symbolMatrixCache)
         {
             if (string.IsNullOrEmpty(el.Content))
             {
@@ -568,31 +562,40 @@ namespace ZL.Print.WebAgent.Services.Layout
                 var barcodeFormat = ResolveBarcodeFormat(el.BarcodeType);
                 if (barcodeFormat == BarcodeFormat.QR_CODE)
                 {
-                    DrawQRCode(canvas, el, x, y, w, h);
+                    DrawQRCode(canvas, el, elementIndex, x, y, w, h, options, symbolMatrixCache);
                     return;
                 }
 
                 if (barcodeFormat == BarcodeFormat.DATA_MATRIX || barcodeFormat == BarcodeFormat.PDF_417)
                 {
-                    var writer2D = new BarcodeWriterGeneric
+                    if (!symbolMatrixCache.TryGetValue(elementIndex, out var matrix2D))
                     {
-                        Format = barcodeFormat,
-                        Options = new EncodingOptions { Margin = 0 }
-                    };
-                    var matrix2D = writer2D.Encode(el.Content);
-                    Draw2DMatrixOptimized(canvas, el, matrix2D, x, y, w, h);
+                        matrix2D = EncodeMatrix(el.Content, barcodeFormat);
+                    }
+
+                    if (matrix2D == null)
+                    {
+                        DrawErrorRect(canvas, el, x, y, w, h, "2D Encode Error");
+                        return;
+                    }
+
+                    Draw2DMatrixOptimized(canvas, el, matrix2D, x, y, w, h, options, barcodeFormat);
                     return;
                 }
 
-                var writer = new BarcodeWriterGeneric
+                if (!symbolMatrixCache.TryGetValue(elementIndex, out var matrix))
                 {
-                    Format = barcodeFormat,
-                    Options = new EncodingOptions { Margin = 0 }
-                };
-                var matrix = writer.Encode(el.Content);
+                    matrix = EncodeMatrix(el.Content, barcodeFormat);
+                }
+
+                if (matrix == null)
+                {
+                    DrawErrorRect(canvas, el, x, y, w, h, "1D Encode Error");
+                    return;
+                }
                 
                 // 使用改进的条码绘制方法
-                Draw1DMatrixOptimized(canvas, el, matrix, x, y, w, h, options);
+                Draw1DMatrixOptimized(canvas, el, matrix, x, y, w, h, options, barcodeFormat);
             }
             catch (Exception ex)
             {
@@ -624,6 +627,326 @@ namespace ZL.Print.WebAgent.Services.Layout
             };
         }
 
+        private static BitMatrix? EncodeMatrix(string content, BarcodeFormat format)
+        {
+            if (string.IsNullOrWhiteSpace(content))
+            {
+                return null;
+            }
+
+            var writer = new BarcodeWriterGeneric
+            {
+                Format = format,
+                Options = format == BarcodeFormat.QR_CODE
+                    ? new QrCodeEncodingOptions
+                    {
+                        Margin = 0,
+                        ErrorCorrection = ZXing.QrCode.Internal.ErrorCorrectionLevel.M
+                    }
+                    : format == BarcodeFormat.DATA_MATRIX
+                        ? new DatamatrixEncodingOptions { Margin = 0 }
+                        : new EncodingOptions { Margin = 0 }
+            };
+
+            return writer.Encode(content);
+        }
+
+        private static int GetStandardQuietZoneModules(BarcodeFormat format)
+        {
+            return format switch
+            {
+                BarcodeFormat.QR_CODE => 4,
+                BarcodeFormat.DATA_MATRIX => 1,
+                BarcodeFormat.PDF_417 => 2,
+                _ => 10
+            };
+        }
+
+        private static int GetMinReadable1DModuleWidthPx(RenderOptions options, int dpi)
+        {
+            // 203 DPI 低分辨场景需要更保守的 1D 模块宽度，避免“能画但难扫”。
+            var dpiFloor = dpi <= 203 ? 3 : 2;
+            return Math.Max(options.MinReadable1DModuleWidthPx, dpiFloor);
+        }
+
+        private static int GetMinReadable2DModuleSizePx(RenderOptions options, int dpi)
+        {
+            // 2D 在低 DPI 下对模块尺寸更敏感，设置更保守下限。
+            var dpiFloor = dpi <= 203 ? 3 : 2;
+            return Math.Max(options.MinReadable2DModuleSizePx, dpiFloor);
+        }
+
+        private static bool TryCompute1DLayout(
+            float totalWidthPx,
+            int matrixWidthModules,
+            int requestedQuietPx,
+            int standardQuietModules,
+            out int moduleWidthPx,
+            out int quietZonePx,
+            out float leftPaddingPx)
+        {
+            moduleWidthPx = 0;
+            quietZonePx = 0;
+            leftPaddingPx = 0;
+            if (matrixWidthModules <= 0)
+            {
+                return false;
+            }
+
+            float widthPx = Math.Max(1f, totalWidthPx);
+            int byRequested = requestedQuietPx > 0
+                ? (int)Math.Floor((widthPx - requestedQuietPx * 2f) / matrixWidthModules)
+                : int.MaxValue;
+            int byStandard = (int)Math.Floor(widthPx / (matrixWidthModules + standardQuietModules * 2f));
+            int fit = Math.Min(byRequested, byStandard);
+            if (fit < 1)
+            {
+                return false;
+            }
+
+            moduleWidthPx = fit;
+            int quietFromModules = standardQuietModules * moduleWidthPx;
+            quietZonePx = Math.Max(Math.Max(0, requestedQuietPx), quietFromModules);
+            float usedWidth = matrixWidthModules * moduleWidthPx + quietZonePx * 2f;
+            leftPaddingPx = Math.Max(0f, (widthPx - usedWidth) / 2f);
+            return true;
+        }
+
+        private static bool TryCompute2DLayout(
+            float totalWidthPx,
+            float totalHeightPx,
+            int matrixWidthModules,
+            int matrixHeightModules,
+            int requestedQuietPx,
+            int standardQuietModules,
+            out int moduleSizePx,
+            out int quietZonePx,
+            out float leftPaddingPx,
+            out float topPaddingPx)
+        {
+            moduleSizePx = 0;
+            quietZonePx = 0;
+            leftPaddingPx = 0;
+            topPaddingPx = 0;
+            if (matrixWidthModules <= 0 || matrixHeightModules <= 0)
+            {
+                return false;
+            }
+
+            float widthPx = Math.Max(1f, totalWidthPx);
+            float heightPx = Math.Max(1f, totalHeightPx);
+            int byRequestedW = requestedQuietPx > 0
+                ? (int)Math.Floor((widthPx - requestedQuietPx * 2f) / matrixWidthModules)
+                : int.MaxValue;
+            int byRequestedH = requestedQuietPx > 0
+                ? (int)Math.Floor((heightPx - requestedQuietPx * 2f) / matrixHeightModules)
+                : int.MaxValue;
+
+            int byStandardW = (int)Math.Floor(widthPx / (matrixWidthModules + standardQuietModules * 2f));
+            int byStandardH = (int)Math.Floor(heightPx / (matrixHeightModules + standardQuietModules * 2f));
+
+            int fit = Math.Min(Math.Min(byRequestedW, byRequestedH), Math.Min(byStandardW, byStandardH));
+            if (fit < 1)
+            {
+                return false;
+            }
+
+            moduleSizePx = fit;
+            int quietFromModules = standardQuietModules * moduleSizePx;
+            quietZonePx = Math.Max(Math.Max(0, requestedQuietPx), quietFromModules);
+
+            float usedWidth = matrixWidthModules * moduleSizePx + quietZonePx * 2f;
+            float usedHeight = matrixHeightModules * moduleSizePx + quietZonePx * 2f;
+            leftPaddingPx = Math.Max(0f, (widthPx - usedWidth) / 2f);
+            topPaddingPx = Math.Max(0f, (heightPx - usedHeight) / 2f);
+            return true;
+        }
+
+        private static RenderReadabilityAdvice BuildElementAdvice(
+            LayoutElement el,
+            int elementIndex,
+            string symbolCategory,
+            int targetDpi,
+            int currentModulePx,
+            int requiredModulePx)
+        {
+            var preview = el.Content ?? string.Empty;
+            if (preview.Length > 48)
+            {
+                preview = preview.Substring(0, 48);
+            }
+
+            return new RenderReadabilityAdvice
+            {
+                SymbolCategory = symbolCategory,
+                ElementIndex = elementIndex,
+                ElementType = el.Type,
+                ContentPreview = preview,
+                XMm = el.X,
+                YMm = el.Y,
+                WidthMm = el.Width,
+                HeightMm = el.Height,
+                TargetDpi = targetDpi,
+                CurrentModulePx = currentModulePx,
+                RequiredModulePx = requiredModulePx
+            };
+        }
+
+        private void ValidateReadabilityOrThrow(
+            AtomLayoutModel layout,
+            float unitToPxScaleFactor,
+            RenderOptions options,
+            int targetDpi,
+            IReadOnlyDictionary<int, BitMatrix> symbolMatrixCache)
+        {
+            for (int i = 0; i < layout.Elements.Count; i++)
+            {
+                var el = layout.Elements[i];
+                if (string.IsNullOrWhiteSpace(el.Content))
+                {
+                    continue;
+                }
+
+                string type = el.Type?.ToLowerInvariant() ?? string.Empty;
+                if (type is "barcode")
+                {
+                    var format = ResolveBarcodeFormat(el.BarcodeType);
+                    if (format == BarcodeFormat.QR_CODE)
+                    {
+                        Validate2DReadability(el, i, unitToPxScaleFactor, options, format, "RENDER_QR_TOO_DENSE", targetDpi, symbolMatrixCache);
+                    }
+                    else if (format == BarcodeFormat.DATA_MATRIX || format == BarcodeFormat.PDF_417)
+                    {
+                        Validate2DReadability(el, i, unitToPxScaleFactor, options, format, "RENDER_2D_TOO_DENSE", targetDpi, symbolMatrixCache);
+                    }
+                    else
+                    {
+                        Validate1DReadability(el, i, unitToPxScaleFactor, options, format, targetDpi, symbolMatrixCache);
+                    }
+                    continue;
+                }
+
+                if (type is "qrcode")
+                {
+                    Validate2DReadability(el, i, unitToPxScaleFactor, options, BarcodeFormat.QR_CODE, "RENDER_QR_TOO_DENSE", targetDpi, symbolMatrixCache);
+                    continue;
+                }
+
+                if (type is "datamatrix")
+                {
+                    Validate2DReadability(el, i, unitToPxScaleFactor, options, BarcodeFormat.DATA_MATRIX, "RENDER_2D_TOO_DENSE", targetDpi, symbolMatrixCache);
+                }
+            }
+        }
+
+        private void Validate1DReadability(
+            LayoutElement el,
+            int elementIndex,
+            float scaleFactor,
+            RenderOptions options,
+            BarcodeFormat format,
+            int targetDpi,
+            IReadOnlyDictionary<int, BitMatrix> symbolMatrixCache)
+        {
+            float widthPx = Math.Max(1f, (float)Math.Round(el.Width * scaleFactor));
+            if (!symbolMatrixCache.TryGetValue(elementIndex, out var matrix))
+            {
+                matrix = EncodeMatrix(el.Content ?? string.Empty, format);
+            }
+            if (matrix == null || matrix.Width <= 0)
+            {
+                return;
+            }
+
+            int quietModules = GetStandardQuietZoneModules(format);
+            if (!TryCompute1DLayout(
+                    widthPx,
+                    matrix.Width,
+                    Math.Max(0, options.QuietZone1DPx),
+                    quietModules,
+                    out var fitModuleWidth,
+                    out _,
+                    out _))
+            {
+                fitModuleWidth = 0;
+            }
+
+            int minReadable = GetMinReadable1DModuleWidthPx(options, targetDpi);
+            if (fitModuleWidth < minReadable)
+            {
+                int requiredWidthPx = Math.Max(
+                    matrix.Width * minReadable + Math.Max(0, options.QuietZone1DPx) * 2,
+                    (matrix.Width + quietModules * 2) * minReadable);
+                float requiredWidthMm = RenderPrecisionHelper.PixelsToMm(requiredWidthPx, targetDpi);
+                var advice = BuildElementAdvice(el, elementIndex, "1D", targetDpi, fitModuleWidth, minReadable);
+                advice.SuggestedMinWidthMm = (float)Math.Round(requiredWidthMm, 2);
+                advice.SuggestedAction = "Increase barcode width, raise DPI, or shorten content.";
+                throw new RenderReadabilityException(
+                    $"1D 条码可读性不足: '{el.Content}', 当前模块宽度 {fitModuleWidth}px < {minReadable}px；建议最小宽度约 {Math.Round(requiredWidthMm, 2)}mm @ {targetDpi}DPI",
+                    "RENDER_1D_TOO_DENSE",
+                    advice);
+            }
+        }
+
+        private void Validate2DReadability(
+            LayoutElement el,
+            int elementIndex,
+            float scaleFactor,
+            RenderOptions options,
+            BarcodeFormat format,
+            string errorCode,
+            int targetDpi,
+            IReadOnlyDictionary<int, BitMatrix> symbolMatrixCache)
+        {
+            float widthPx = Math.Max(1f, (float)Math.Round(el.Width * scaleFactor));
+            float heightPx = Math.Max(1f, (float)Math.Round(el.Height * scaleFactor));
+            if (!symbolMatrixCache.TryGetValue(elementIndex, out var matrix))
+            {
+                matrix = EncodeMatrix(el.Content ?? string.Empty, format);
+            }
+            if (matrix == null || matrix.Width <= 0 || matrix.Height <= 0)
+            {
+                return;
+            }
+
+            int quietModules = GetStandardQuietZoneModules(format);
+            if (!TryCompute2DLayout(
+                    widthPx,
+                    heightPx,
+                    matrix.Width,
+                    matrix.Height,
+                    Math.Max(0, options.QuietZone2DPx),
+                    quietModules,
+                    out var fitModuleSize,
+                    out _,
+                    out _,
+                    out _))
+            {
+                fitModuleSize = 0;
+            }
+
+            int minReadable = GetMinReadable2DModuleSizePx(options, targetDpi);
+            if (fitModuleSize < minReadable)
+            {
+                int requiredWidthPx = Math.Max(
+                    matrix.Width * minReadable + Math.Max(0, options.QuietZone2DPx) * 2,
+                    (matrix.Width + quietModules * 2) * minReadable);
+                int requiredHeightPx = Math.Max(
+                    matrix.Height * minReadable + Math.Max(0, options.QuietZone2DPx) * 2,
+                    (matrix.Height + quietModules * 2) * minReadable);
+                float requiredWidthMm = RenderPrecisionHelper.PixelsToMm(requiredWidthPx, targetDpi);
+                float requiredHeightMm = RenderPrecisionHelper.PixelsToMm(requiredHeightPx, targetDpi);
+                var advice = BuildElementAdvice(el, elementIndex, "2D", targetDpi, fitModuleSize, minReadable);
+                advice.SuggestedMinWidthMm = (float)Math.Round(requiredWidthMm, 2);
+                advice.SuggestedMinHeightMm = (float)Math.Round(requiredHeightMm, 2);
+                advice.SuggestedAction = "Increase symbol size or raise DPI.";
+                throw new RenderReadabilityException(
+                    $"2D 码可读性不足: '{el.Content}', 当前模块尺寸 {fitModuleSize}px < {minReadable}px；建议最小尺寸约 {Math.Round(requiredWidthMm, 2)}x{Math.Round(requiredHeightMm, 2)}mm @ {targetDpi}DPI",
+                    errorCode,
+                    advice);
+            }
+        }
+
         /// <summary>
         /// 优化的 1D 条码绘制：使用 Round 确保模块宽度一致
         /// </summary>
@@ -635,7 +958,8 @@ namespace ZL.Print.WebAgent.Services.Layout
             float y, 
             float w, 
             float h,
-            RenderOptions options)
+            RenderOptions options,
+            BarcodeFormat format)
         {
             if (matrix == null || matrix.Width == 0)
             {
@@ -643,64 +967,103 @@ namespace ZL.Print.WebAgent.Services.Layout
                 return;
             }
 
+            int saveCount = -1;
             try
             {
                 using var paint = new SKPaint { Color = el.Inverse ? SKColors.White : SKColors.Black, IsAntialias = false };
+                float absWidth = Math.Abs(w);
+                float absHeight = Math.Abs(h);
+                float left = Math.Min(x, x + w);
+                float top = Math.Min(y, y + h);
+                int quietModules = GetStandardQuietZoneModules(format);
+                if (!TryCompute1DLayout(
+                        absWidth,
+                        matrix.Width,
+                        Math.Max(0, options.QuietZone1DPx),
+                        quietModules,
+                        out var fitModuleWidth,
+                        out var quietZone,
+                        out var leftPad))
+                {
+                    DrawErrorRect(canvas, el, left, top, absWidth, absHeight, "1D Too Dense");
+                    return;
+                }
+
+                saveCount = canvas.Save();
+                canvas.ClipRect(SKRect.Create(
+                    (float)Math.Round(left),
+                    (float)Math.Round(top),
+                    Math.Max(1f, (float)Math.Round(absWidth)),
+                    Math.Max(1f, (float)Math.Round(absHeight))));
 
                 if (el.Inverse)
                 {
                     using var bgPaint = new SKPaint { Color = SKColors.Black, Style = SKPaintStyle.Fill, IsAntialias = false };
                     canvas.DrawRect(SKRect.Create(
-                        (float)Math.Round(x),
-                        (float)Math.Round(y),
-                        (float)Math.Round(w),
-                        (float)Math.Round(h)),
+                        (float)Math.Round(left),
+                        (float)Math.Round(top),
+                        (float)Math.Round(absWidth),
+                        (float)Math.Round(absHeight)),
                         bgPaint);
                 }
 
-                // 关键修复：使用 Round 而非 Floor，确保模块宽度正确
-                float rawModW = w / matrix.Width;
-                
-                // 条码优化模式：确保最小模块宽度
-                int moduleWidth;
-                if (options.Mode == RenderMode.BarcodeOptimized && options.MinBarcodeModuleWidthPx > 1)
+                int moduleWidth = fitModuleWidth;
+                int minReadable = GetMinReadable1DModuleWidthPx(options, options.TargetDpi <= 0 ? 203 : options.TargetDpi);
+                if (options.EnforceReadabilityGate && fitModuleWidth < minReadable)
                 {
-                    moduleWidth = Math.Max(options.MinBarcodeModuleWidthPx, (int)Math.Round(rawModW));
+                    _logger.LogWarning(
+                        "1D barcode readability risk. Content: '{Content}', fit module width: {Fit}px, target minimum: {Min}px, container: {Container}px",
+                        el.Content, fitModuleWidth, minReadable, Math.Round(absWidth));
+                    DrawErrorRect(canvas, el, left, top, absWidth, absHeight, "1D Too Dense");
+                    return;
                 }
-                else
-                {
-                    moduleWidth = (int)Math.Round(rawModW);
-                }
-
-                moduleWidth = Math.Max(1, moduleWidth);
 
                 float totalRenderedWidth = matrix.Width * moduleWidth;
-                float offsetX = (w - totalRenderedWidth) / 2f;
+                float startX = left + quietZone + leftPad;
+                float drawY = (float)Math.Round(top);
+                float drawH = Math.Max(1f, (float)Math.Round(absHeight));
 
                 for (int c = 0; c < matrix.Width; c++)
                 {
                     if (matrix[c, 0])
                     {
                         // 使用 Round 确保位置准确
-                        float x1 = (float)Math.Round(x + offsetX + c * moduleWidth);
-                        float x2 = (float)Math.Round(x + offsetX + (c + 1) * moduleWidth);
+                        float x1 = (float)Math.Round(startX + c * moduleWidth);
+                        float x2 = (float)Math.Round(startX + (c + 1) * moduleWidth);
                         float rectWidth = x2 - x1;
                         
                         // 确保至少 1 像素宽
                         if (rectWidth < 1) rectWidth = 1;
 
-                        canvas.DrawRect(SKRect.Create(x1, (float)Math.Round(y), rectWidth, (float)Math.Round(h)), paint);
+                        canvas.DrawRect(SKRect.Create(x1, drawY, rectWidth, drawH), paint);
                     }
                 }
+
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Failed to draw 1D barcode matrix for content: '{Content}' at ({X}, {Y})", el.Content, el.X, el.Y);
                 DrawErrorRect(canvas, el, x, y, w, h, "1D Barcode Error");
             }
+            finally
+            {
+                if (saveCount >= 0)
+                {
+                    canvas.RestoreToCount(saveCount);
+                }
+            }
         }
 
-        private void DrawQRCode(SKCanvas canvas, LayoutElement el, float x, float y, float w, float h)
+        private void DrawQRCode(
+            SKCanvas canvas,
+            LayoutElement el,
+            int elementIndex,
+            float x,
+            float y,
+            float w,
+            float h,
+            RenderOptions options,
+            IReadOnlyDictionary<int, BitMatrix> symbolMatrixCache)
         {
             if (string.IsNullOrEmpty(el.Content))
             {
@@ -710,18 +1073,17 @@ namespace ZL.Print.WebAgent.Services.Layout
 
             try
             {
-                var writer = new BarcodeWriterGeneric
+                if (!symbolMatrixCache.TryGetValue(elementIndex, out var matrix))
                 {
-                    Format = BarcodeFormat.QR_CODE,
-                    Options = new QrCodeEncodingOptions
-                    {
-                        Margin = 1,
-                        ErrorCorrection = ZXing.QrCode.Internal.ErrorCorrectionLevel.M
-                    }
-                };
-                var matrix = writer.Encode(el.Content);
+                    matrix = EncodeMatrix(el.Content, BarcodeFormat.QR_CODE);
+                }
+                if (matrix == null)
+                {
+                    DrawErrorRect(canvas, el, x, y, w, h, "QR Encode Error");
+                    return;
+                }
                 
-                Draw2DMatrixOptimized(canvas, el, matrix, x, y, w, h);
+                Draw2DMatrixOptimized(canvas, el, matrix, x, y, w, h, options, BarcodeFormat.QR_CODE);
             }
             catch (Exception ex)
             {
@@ -730,7 +1092,16 @@ namespace ZL.Print.WebAgent.Services.Layout
             }
         }
 
-        private void DrawDataMatrix(SKCanvas canvas, LayoutElement el, float x, float y, float w, float h)
+        private void DrawDataMatrix(
+            SKCanvas canvas,
+            LayoutElement el,
+            int elementIndex,
+            float x,
+            float y,
+            float w,
+            float h,
+            RenderOptions options,
+            IReadOnlyDictionary<int, BitMatrix> symbolMatrixCache)
         {
             if (string.IsNullOrEmpty(el.Content))
             {
@@ -740,16 +1111,16 @@ namespace ZL.Print.WebAgent.Services.Layout
 
             try
             {
-                var writer = new BarcodeWriterGeneric
+                if (!symbolMatrixCache.TryGetValue(elementIndex, out var matrix))
                 {
-                    Format = BarcodeFormat.DATA_MATRIX,
-                    Options = new DatamatrixEncodingOptions
-                    {
-                        Margin = 0
-                    }
-                };
-                var matrix = writer.Encode(el.Content);
-                Draw2DMatrixOptimized(canvas, el, matrix, x, y, w, h);
+                    matrix = EncodeMatrix(el.Content, BarcodeFormat.DATA_MATRIX);
+                }
+                if (matrix == null)
+                {
+                    DrawErrorRect(canvas, el, x, y, w, h, "DM Encode Error");
+                    return;
+                }
+                Draw2DMatrixOptimized(canvas, el, matrix, x, y, w, h, options, BarcodeFormat.DATA_MATRIX);
             }
             catch (Exception ex)
             {
@@ -762,7 +1133,16 @@ namespace ZL.Print.WebAgent.Services.Layout
         /// 优化的 2D 矩阵绘制：使用 Round 确保正方形模块
         /// 修复：确保 QR 码位置与布局坐标一致
         /// </summary>
-        private void Draw2DMatrixOptimized(SKCanvas canvas, LayoutElement el, BitMatrix matrix, float x, float y, float w, float h)
+        private void Draw2DMatrixOptimized(
+            SKCanvas canvas,
+            LayoutElement el,
+            BitMatrix matrix,
+            float x,
+            float y,
+            float w,
+            float h,
+            RenderOptions options,
+            BarcodeFormat format)
         {
             if (matrix == null || matrix.Width == 0 || matrix.Height == 0)
             {
@@ -770,53 +1150,64 @@ namespace ZL.Print.WebAgent.Services.Layout
                 return;
             }
 
+            int saveCount = -1;
             try
             {
                 using var paint = new SKPaint { Color = el.Inverse ? SKColors.White : SKColors.Black, IsAntialias = false };
+                float absWidth = Math.Abs(w);
+                float absHeight = Math.Abs(h);
+                float left = Math.Min(x, x + w);
+                float top = Math.Min(y, y + h);
+                int quietModules = GetStandardQuietZoneModules(format);
+                if (!TryCompute2DLayout(
+                        absWidth,
+                        absHeight,
+                        matrix.Width,
+                        matrix.Height,
+                        Math.Max(0, options.QuietZone2DPx),
+                        quietModules,
+                        out var moduleSize,
+                        out var quietZone,
+                        out var leftPad,
+                        out var topPad))
+                {
+                    DrawErrorRect(canvas, el, left, top, absWidth, absHeight, "2D Too Dense");
+                    return;
+                }
+
+                saveCount = canvas.Save();
+                canvas.ClipRect(SKRect.Create(
+                    (float)Math.Round(left),
+                    (float)Math.Round(top),
+                    Math.Max(1f, (float)Math.Round(absWidth)),
+                    Math.Max(1f, (float)Math.Round(absHeight))));
 
                 if (el.Inverse)
                 {
                     using var bgPaint = new SKPaint { Color = SKColors.Black, Style = SKPaintStyle.Fill, IsAntialias = false };
-                    // 修复：确保背景填充在元素边界内
-                    float bgX = Math.Min(x, x + w - 1);
-                    float bgY = Math.Min(y, y + h - 1);
-                    float bgW = Math.Abs(w);
-                    float bgH = Math.Abs(h);
                     canvas.DrawRect(SKRect.Create(
-                        (float)Math.Round(bgX),
-                        (float)Math.Round(bgY),
-                        (float)Math.Round(bgW),
-                        (float)Math.Round(bgH)),
+                        (float)Math.Round(left),
+                        (float)Math.Round(top),
+                        (float)Math.Round(absWidth),
+                        (float)Math.Round(absHeight)),
                         bgPaint);
                 }
 
-                // 修复：使用正确的模块大小计算
-                float maxModuleSizeW = Math.Abs(w) / matrix.Width;
-                float maxModuleSizeH = Math.Abs(h) / matrix.Height;
-                float moduleSize = Math.Min(maxModuleSizeW, maxModuleSizeH);
-
-                // Critical Fix: Use Floor instead of Round to ensure the barcode strictly fits INSIDE the requested w/h.
-                // Rounding up can cause the total width (size * cols) to exceed 'w', leading to overlap.
-                if (moduleSize >= 1)
+                int minReadable = GetMinReadable2DModuleSizePx(options, options.TargetDpi <= 0 ? 203 : options.TargetDpi);
+                if (options.EnforceReadabilityGate && moduleSize < minReadable)
                 {
-                    moduleSize = (float)Math.Floor(moduleSize);
-                }
-                else
-                {
-                    moduleSize = 1;
-                    _logger.LogWarning("2D Barcode module size less than 1 pixel for content '{Content}'. Result may be compressed/unreadable.", el.Content);
+                    _logger.LogWarning(
+                        "2D barcode readability risk. Content: '{Content}', fit module size: {Fit}px, target minimum: {Min}px, container: {Width}x{Height}px",
+                        el.Content, moduleSize, minReadable, Math.Round(absWidth), Math.Round(absHeight));
+                    DrawErrorRect(canvas, el, left, top, absWidth, absHeight, "2D Too Dense");
+                    return;
                 }
 
                 float totalRenderedWidth = matrix.Width * moduleSize;
                 float totalRenderedHeight = matrix.Height * moduleSize;
 
-                // 修复：使用正确的居中偏移计算
-                float offsetX = (Math.Abs(w) - totalRenderedWidth) / 2f;
-                float offsetY = (Math.Abs(h) - totalRenderedHeight) / 2f;
-
-                // 修复：从左上角开始绘制
-                float startX = x + offsetX;
-                float startY = y + offsetY;
+                float startX = left + quietZone + leftPad;
+                float startY = top + quietZone + topPad;
 
                 for (int r = 0; r < matrix.Height; r++)
                 {
@@ -840,12 +1231,31 @@ namespace ZL.Print.WebAgent.Services.Layout
                         }
                     }
                 }
+
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Failed to draw 2D barcode matrix for content: '{Content}' at ({X}, {Y})", el.Content, el.X, el.Y);
                 DrawErrorRect(canvas, el, x, y, w, h, "2D Barcode Error");
             }
+            finally
+            {
+                if (saveCount >= 0)
+                {
+                    canvas.RestoreToCount(saveCount);
+                }
+            }
+        }
+
+        private static int CalculateQuietZonePx(float spanPx, int requestedPx, int maxShareDivisor)
+        {
+            if (requestedPx <= 0 || spanPx <= 0)
+            {
+                return 0;
+            }
+
+            int maxAllowed = Math.Max(0, (int)Math.Floor(spanPx / maxShareDivisor));
+            return Math.Max(0, Math.Min(requestedPx, maxAllowed));
         }
 
         private void DrawImage(SKCanvas canvas, LayoutElement el, float x, float y, float w, float h)
@@ -913,6 +1323,32 @@ namespace ZL.Print.WebAgent.Services.Layout
                 _logger.LogError(ex, "Failed to draw image element at ({X}, {Y})", el.X, el.Y);
                 DrawErrorRect(canvas, el, x, y, w, h, "Image Render Error");
             }
+        }
+
+        private (float width, float height, List<(string Text, SKTypeface Typeface, float Width)> runes) MeasureText(string content, string? fontFamily, float fontSizePx, SKFontStyleWeight weight)
+        {
+            using var paint = new SKPaint { TextSize = fontSizePx };
+            var runes = new List<(string Text, SKTypeface Typeface, float Width)>();
+            float totalWidth = 0;
+
+            foreach (var rune in content.EnumerateRunes())
+            {
+                int cp = rune.Value;
+                SKTypeface tf = SKFontManager.Default.MatchCharacter(fontFamily, weight, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright, null, cp)
+                        ?? SKFontManager.Default.MatchCharacter("PingFang SC", weight, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright, null, cp)
+                        ?? SKFontManager.Default.MatchCharacter("Microsoft YaHei", weight, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright, null, cp)
+                        ?? SKFontManager.Default.MatchCharacter("SimSun", weight, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright, null, cp)
+                        ?? SKFontManager.Default.MatchCharacter("Songti SC", weight, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright, null, cp)
+                        ?? SKTypeface.Default;
+                
+                paint.Typeface = tf;
+                float charW = paint.MeasureText(rune.ToString());
+                runes.Add((rune.ToString(), tf, charW));
+                totalWidth += charW;
+            }
+
+            SKFontMetrics metrics = paint.FontMetrics;
+            return (totalWidth, metrics.Descent - metrics.Ascent, runes);
         }
 
         private void DrawErrorRect(SKCanvas canvas, LayoutElement el, float x, float y, float w, float h, string message)

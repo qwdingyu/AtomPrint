@@ -18,6 +18,7 @@ namespace ZL.Print.Services
     public class DeviceDiscoveryService
     {
         private readonly ILogger<DeviceDiscoveryService> _logger;
+        private const string DiscoveryTargetsEnv = "ATOMPRINT_DISCOVERY_TARGETS";
 
         public DeviceDiscoveryService(ILogger<DeviceDiscoveryService> logger)
         {
@@ -28,6 +29,16 @@ namespace ZL.Print.Services
         {
             var list = new List<DeviceInfo>();
             _logger?.LogInformation("Starting Network Printer Discovery (TCP-9100 Scan)...");
+
+            var overrideTargets = ParseDiscoveryTargetsFromEnvironment();
+            if (overrideTargets.Count > 0)
+            {
+                var overrideResults = await ProbeDiscoveryTargetsAsync(overrideTargets);
+                if (overrideResults.Count > 0)
+                {
+                    return overrideResults;
+                }
+            }
 
             string localIp = "127.0.0.1";
             try 
@@ -71,6 +82,106 @@ namespace ZL.Print.Services
             return list;
         }
 
+        private async Task<List<DeviceInfo>> ProbeDiscoveryTargetsAsync(List<DeviceInfo> targets)
+        {
+            var tasks = targets.Select(async target =>
+            {
+                var parsed = ParseEndpoint(target.Address);
+                if (parsed == null)
+                {
+                    return null;
+                }
+
+                var probed = await TryConnectAsync(parsed.Value.host, parsed.Value.port);
+                if (probed == null)
+                {
+                    return null;
+                }
+
+                return new DeviceInfo
+                {
+                    Name = string.IsNullOrWhiteSpace(target.Name) ? probed.Name : target.Name,
+                    Address = probed.Address,
+                    Type = string.IsNullOrWhiteSpace(target.Type) ? probed.Type : target.Type,
+                    Protocol = string.IsNullOrWhiteSpace(target.Protocol) ? probed.Protocol : target.Protocol
+                };
+            });
+
+            var results = await Task.WhenAll(tasks);
+            return results.Where(item => item != null).Cast<DeviceInfo>().ToList();
+        }
+
+        private static (string host, int port)? ParseEndpoint(string address)
+        {
+            var raw = (address ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return null;
+            }
+
+            var idx = raw.LastIndexOf(':');
+            if (idx <= 0 || idx == raw.Length - 1)
+            {
+                return null;
+            }
+
+            var portText = raw.Substring(idx + 1);
+            if (!int.TryParse(portText, out var port) || port <= 0 || port > 65535)
+            {
+                return null;
+            }
+
+            var host = raw.Substring(0, idx);
+            return (host, port);
+        }
+
+        private static List<DeviceInfo> ParseDiscoveryTargetsFromEnvironment()
+        {
+            var raw = Environment.GetEnvironmentVariable(DiscoveryTargetsEnv);
+            var result = new List<DeviceInfo>();
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return result;
+            }
+
+            foreach (var rawToken in raw.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var token = rawToken.Trim();
+                if (string.IsNullOrWhiteSpace(token))
+                {
+                    continue;
+                }
+
+                var parts = token.Split(new[] { '|' }, StringSplitOptions.None)
+                    .Select(part => part.Trim())
+                    .ToArray();
+                if (parts.Length == 1)
+                {
+                    result.Add(new DeviceInfo
+                    {
+                        Name = $"Discovered Printer ({parts[0]})",
+                        Address = parts[0],
+                        Type = "tcp",
+                        Protocol = "ZPL"
+                    });
+                    continue;
+                }
+
+                if (parts.Length >= 2)
+                {
+                    result.Add(new DeviceInfo
+                    {
+                        Name = parts[0],
+                        Address = parts[1],
+                        Type = parts.Length >= 3 && !string.IsNullOrWhiteSpace(parts[2]) ? parts[2] : "tcp",
+                        Protocol = parts.Length >= 4 && !string.IsNullOrWhiteSpace(parts[3]) ? parts[3] : "ZPL"
+                    });
+                }
+            }
+
+            return result;
+        }
+
         private async Task<DeviceInfo?> TryConnectAsync(string ip, int port)
         {
             try
@@ -80,11 +191,40 @@ namespace ZL.Print.Services
                 if (await Task.WhenAny(task, Task.Delay(200)) == task)
                 {
                     await task;
-                    return new DeviceInfo { Name = $"Detected Printer ({ip})", Address = $"{ip}:{port}", Type = "tcp" };
+                    return new DeviceInfo
+                    {
+                        Name = $"Detected Printer ({ip})",
+                        Address = $"{ip}:{port}",
+                        Type = "tcp",
+                        Protocol = "ZPL"
+                    };
                 }
                 return null;
             }
             catch { return null; }
+        }
+
+        private static string GuessProtocol(string name, string type)
+        {
+            var normalizedName = (name ?? string.Empty).ToLowerInvariant();
+            var normalizedType = (type ?? string.Empty).ToLowerInvariant();
+
+            if (normalizedName.Contains("tsc") || normalizedName.Contains("tspl"))
+            {
+                return "TSPL";
+            }
+
+            if (normalizedName.Contains("epson") || normalizedName.Contains("pos"))
+            {
+                return "ESC/POS";
+            }
+
+            if (normalizedType == "serial" && normalizedName.Contains("usb-serial"))
+            {
+                return "TSPL";
+            }
+
+            return "ZPL";
         }
 
         public List<DeviceInfo> DiscoverUsbPrinters()
@@ -98,7 +238,13 @@ namespace ZL.Print.Services
                     foreach (string printer in System.Drawing.Printing.PrinterSettings.InstalledPrinters)
                     {
                         if(printer.Contains("PDF") || printer.Contains("Microsoft") || printer.Contains("OneNote")) continue;
-                        list.Add(new DeviceInfo { Name = printer, Address = printer, Type = "usb" });
+                        list.Add(new DeviceInfo
+                        {
+                            Name = printer,
+                            Address = printer,
+                            Type = "usb",
+                            Protocol = GuessProtocol(printer, "usb")
+                        });
                     }
                 } catch { }
             }
@@ -117,7 +263,14 @@ namespace ZL.Print.Services
                         string lp = p.ToLower();
                         if (lp.Contains("bluetooth") || lp.Contains("tty.debug") || lp.Contains("blth") || lp.Contains("wireless-iap")) continue;
                     }
-                    list.Add(new DeviceInfo { Name = $"Serial Port ({p})", Address = p, Type = "serial" });
+                    var deviceName = $"Serial Port ({p})";
+                    list.Add(new DeviceInfo
+                    {
+                        Name = deviceName,
+                        Address = p,
+                        Type = "serial",
+                        Protocol = GuessProtocol(deviceName, "serial")
+                    });
                 }
             } catch {}
             return list;

@@ -92,6 +92,8 @@ appsettings.Development.json
 !.vscode/settings.json
 !.vscode/launch.json
 !.vscode/tasks.json
+.omx/
+**/__pycache__/
 
 # OS specific
 .DS_Store
@@ -103,4 +105,12 @@ publish/
 SimulatedOutput/
 simple_agent.db*
 print_agent.db*
+simpleagent.apikey
+**/simpleagent.apikey
+# Keep stress-test evidence artifacts trackable (png/json/txt) for regression review.
+!Tools/StressTester/TestOutput/
+!Tools/StressTester/TestOutput/**/
+!Tools/StressTester/TestOutput/**/*.png
+!Tools/StressTester/TestOutput/**/*.json
+!Tools/StressTester/TestOutput/**/*.txt
 *.nupkg

@@ -313,6 +313,29 @@ namespace ZL.Print.WebAgent.Controllers
             return Ok(ApiResult<object>.Ok(log));
         }
 
+        [AuthorizeApiKey]
+        [HttpGet("status")]
+        public async Task<IActionResult> QueryPrinterStatus([FromQuery] string? type, [FromQuery] string? address, [FromQuery] string? protocolType)
+        {
+            if (string.IsNullOrWhiteSpace(address))
+            {
+                return BadRequest(ApiResult<object>.Fail("Address is required.", "ADDRESS_REQUIRED"));
+            }
+
+            try
+            {
+                var normalizedType = string.IsNullOrWhiteSpace(type) ? "tcp" : type;
+                var normalizedProtocol = string.IsNullOrWhiteSpace(protocolType) ? "ZPL" : protocolType;
+                var status = await _printerManager.QueryStatusAsync(address, normalizedType, normalizedProtocol);
+                return Ok(ApiResult<object>.Ok(new { Status = status.ToString(), Details = (int)status }));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Status query failed for {Address}", address);
+                return StatusCode(500, ApiResult<object>.Fail("Status query failed.", "STATUS_QUERY_FAILED"));
+            }
+        }
+
         private static bool IsPrinterConnectionFailure(Exception ex)
         {
             if (ex is SocketException || ex is TimeoutException || ex is IOException)

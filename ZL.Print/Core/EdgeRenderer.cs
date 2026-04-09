@@ -14,7 +14,7 @@ namespace ZL.Print.Core
     public static class EdgeRenderer
     {
         private static readonly object _syncLock = new object();
-        private static readonly SKTypeface? _embeddedTypeface;
+        public static readonly SKTypeface? EmbeddedTypeface;
         
         // 平台字体映射表
         private static readonly Dictionary<OSPlatform, string[]> _platformFontMappings = new()
@@ -34,14 +34,14 @@ namespace ZL.Print.Core
                 {
                     if (stream != null)
                     {
-                        _embeddedTypeface = SKTypeface.FromStream(stream);
+                        EmbeddedTypeface = SKTypeface.FromStream(stream);
                     }
                 }
             }
             catch
             {
                 // 加载失败则回退到系统默认
-                _embeddedTypeface = null;
+                EmbeddedTypeface = null;
             }
         }
 
@@ -120,7 +120,7 @@ namespace ZL.Print.Core
                         // 尝试嵌入字体
                         if (tf == null)
                         {
-                            tf = _embeddedTypeface;
+                            tf = EmbeddedTypeface;
                         }
 
                         paint.Typeface = tf ?? SKTypeface.Default;
@@ -169,7 +169,7 @@ namespace ZL.Print.Core
                             }
                             if (tf == null)
                             {
-                                tf = _embeddedTypeface;
+                                tf = EmbeddedTypeface;
                             }
 
                             paint.Typeface = tf ?? SKTypeface.Default;
