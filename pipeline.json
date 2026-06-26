@@ -1,0 +1,24 @@
+{
+    "$schema": "https://raw.githubusercontent.com/usethink/ZL.Pipeline/main/schemas/pipeline-schema.json",
+    "version": "1.0",
+    "projects": [
+        {
+            "name": "ZL.Print",
+            "csproj": "ZL.Print/ZL.Print.csproj",
+            "obfuscate": false
+        },
+        {
+            "name": "ZL.Print.Sentinel",
+            "csproj": "ZL.Print.Sentinel/ZL.Print.Sentinel.csproj",
+            "obfuscate": false
+        },
+        {
+            "name": "ZL.Print.WebAgent.Core",
+            "csproj": "ZL.Print.WebAgent.Core/ZL.Print.WebAgent.Core.csproj",
+            "obfuscate": false
+        }
+    ],
+    "nugetSource": "https://api.nuget.org/v3/index.json",
+    "publishTimeout": 120,
+    "dryRun": false
+}

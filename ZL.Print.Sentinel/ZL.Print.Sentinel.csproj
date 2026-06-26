@@ -4,14 +4,19 @@
     <TargetFramework>netstandard2.0</TargetFramework>
     <Version>1.0.0</Version>
     <Authors>ZL.Print</Authors>
+    <PackageId>ZL.Print.Sentinel</PackageId>
     <AssemblyName>ZL.Print.Sentinel</AssemblyName>
     <RootNamespace>ZL.Print.Sentinel</RootNamespace>
     <Description>Advanced Diagnostic and Monitoring Extension for ZL.Print</Description>
+    <PackageProjectUrl>https://github.com/ZL-Print/AtomPrint</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/ZL-Print/AtomPrint.git</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
+    <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
+    <IsPackable>true</IsPackable>
     <LangVersion>9.0</LangVersion>
     <Nullable>enable</Nullable>
-    <!-- <NoWarn>CS0168;CS0219</NoWarn> -->
   </PropertyGroup>
 
   <ItemGroup>

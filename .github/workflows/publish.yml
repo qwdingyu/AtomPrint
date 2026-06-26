@@ -1,0 +1,107 @@
+# ============================================================
+# AtomPrint NuGet 发布流水线
+# 触发方式: tag push v* 自动发布 / workflow_dispatch 手动触发
+# 核心逻辑: deploy/scripts/publish_all.py（公开仓库 qwdingyu/deploy）
+#
+# 注意: ZL.Print/ZL.Print.Sentinel 使用 netstandard2.0
+#       ZL.Print.WebAgent.Core 使用 net10.0
+#       需要同时安装 .NET 8 SDK（netstandard 构建）和 .NET 10 SDK
+# ============================================================
+name: Publish AtomPrint to NuGet
+
+"on":
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Package version'
+        required: true
+        default: '1.0.0'
+      dry-run:
+        description: 'Dry run (pack only, no push)'
+        type: boolean
+        default: false
+
+env:
+  DOTNET_NOLOGO: true
+
+jobs:
+  build-and-pack:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # 检出 deploy 仓库（公开仓库，获取发布脚本）
+      - name: Checkout deploy repo (shared scripts)
+        uses: actions/checkout@v4
+        with:
+          repository: qwdingyu/deploy
+          path: .pipeline
+          ref: main
+
+      # 同时安装 .NET 8（netstandard2.0 构建）和 .NET 10（WebAgent.Core 构建）
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+
+      - name: Determine version
+        id: version
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> $GITHUB_OUTPUT
+          else
+            echo "version=${{ inputs.version }}" >> $GITHUB_OUTPUT
+          fi
+
+      # 核心：共享脚本处理 restore → build → pack
+      - name: Build & pack
+        run: |
+          python3 .pipeline/scripts/publish_all.py \
+            --version ${{ steps.version.outputs.version }} \
+            --skip-obfuscate
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: nuget-packages-${{ steps.version.outputs.version }}
+          path: artifacts/packages/*.nupkg
+
+  push-to-nuget:
+    needs: build-and-pack
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.dry-run != true)
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: nuget-packages-${{ needs.build-and-pack.outputs.version }}
+          path: artifacts/packages
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: NuGet login (OIDC → temp API key)
+        uses: NuGet/login@v1
+        id: login
+        with:
+          user: dingyuw
+
+      - name: Push to NuGet.org
+        run: |
+          for pkg in artifacts/packages/*.nupkg; do
+            echo "  ➡ $(basename $pkg)"
+            dotnet nuget push "$pkg" \
+              --source https://api.nuget.org/v3/index.json \
+              --api-key ${{ steps.login.outputs.NUGET_API_KEY }} \
+              --skip-duplicate
+          done
+          echo "✅ Published version ${{ needs.build-and-pack.outputs.version }} to NuGet.org"
